@@ -1,0 +1,70 @@
+name: Publish Linux beta
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: easy-deploy-linux-beta
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    env:
+      VERSION: 0.1.0-beta.${{ github.run_number }}
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && corepack prepare pnpm@11.21.0 --activate
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web run format:check && pnpm --dir web run build
+      - run: mkdir -p internal/webembed/dist && cp -R web/dist/. internal/webembed/dist/
+      - name: Test Linux implementation
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go test ./...
+          go vet ./...
+          bash -n ../install.sh
+          bash scripts/test-install.sh
+      - name: Build Linux binaries
+        run: |
+          mkdir -p bin/release
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION -X main.commit=$GITHUB_SHA" \
+              -o "bin/release/easy-deploy_linux_${arch}" ./cmd/easy-deploy
+          done
+          printf '%s\n' "$VERSION" > bin/release/version.txt
+          printf '{"schema":2}\n' > bin/release/compatibility.json
+          cp ../install.sh bin/release/install.sh
+          cd bin/release
+          sha256sum easy-deploy_linux_* > checksums.txt
+      - name: Move rolling beta tag
+        working-directory: .
+        run: |
+          git tag -f beta "$GITHUB_SHA"
+          git push origin refs/tags/beta --force
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: beta
+          name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          body: |
+            Linux beta · ${{ env.VERSION }}
+            Rolling prerelease built from `${{ github.sha }}`.
+            Supports Linux amd64 and arm64. Assets are replaced after each successful main build.
+          files: src/bin/release/*

@@ -1,0 +1,24 @@
+{
+  "name": "easy-deploy-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "build:main": "vite build",
+    "format": "prettier --write src vite.config.js package.json",
+    "format:check": "prettier --check src vite.config.js package.json"
+  },
+  "dependencies": {
+    "@arco-design/web-vue": "2.57.0",
+    "vue": "3.5.18",
+    "vue-router": "4.5.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.1",
+    "vite": "7.1.11",
+    "prettier": "3.6.2"
+  }
+}
