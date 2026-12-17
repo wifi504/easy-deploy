@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -38,10 +39,6 @@ type Logs struct {
 }
 
 func Load(dataDir string) (Config, error) {
-	var cfg Config
-	if err := yaml.UnmarshalWithOptions(defaults, &cfg, yaml.Strict()); err != nil {
-		return Config{}, fmt.Errorf("解析内置默认配置：%w", err)
-	}
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return Config{}, fmt.Errorf("创建运行时目录：%w", err)
 	}
@@ -51,20 +48,47 @@ func Load(dataDir string) (Config, error) {
 		return Config{}, fmt.Errorf("打开或创建配置文件 %s：%w", path, err)
 	}
 	defer file.Close()
-	decoder := yaml.NewDecoder(file, yaml.Strict())
-	if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-		return Config{}, fmt.Errorf("解析配置文件 %s：%w", path, err)
-	} else if err == nil {
-		var extra any
-		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-			return Config{}, fmt.Errorf("配置文件 %s 必须只包含一个 YAML 文档", path)
-		}
-	}
-	if err := cfg.validate(); err != nil {
-		return Config{}, fmt.Errorf("配置文件 %s：%w", path, err)
+	cfg, err := decode(file)
+	if err != nil {
+		return Config{}, fmt.Errorf("读取配置文件 %s：%w", path, err)
 	}
 	cfg.Logs.Dir = filepath.Join(dataDir, cfg.Logs.Dir)
 	return cfg, nil
+}
+
+func decode(user io.Reader) (Config, error) {
+	var cfg Config
+	if err := yaml.UnmarshalWithOptions(defaults, &cfg, yaml.Strict()); err != nil {
+		return Config{}, fmt.Errorf("解析内置默认配置：%w", err)
+	}
+	decoder := yaml.NewDecoder(user, yaml.Strict())
+	merged := cfg
+	if err := decoder.Decode(&merged); err == nil {
+		var extra any
+		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+			return Config{}, errors.New("配置文件必须只包含一个 YAML 文档")
+		}
+		cfg = merged
+	} else if !errors.Is(err, io.EOF) {
+		return Config{}, err
+	}
+	if err := cfg.validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+func readUserConfig(dataDir string) ([]byte, Config, error) {
+	path := filepath.Join(dataDir, "config.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, Config{}, err
+	}
+	cfg, err := decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, Config{}, fmt.Errorf("读取配置文件 %s：%w", path, err)
+	}
+	return data, cfg, nil
 }
 
 func (c Config) validate() error {

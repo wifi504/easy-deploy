@@ -22,9 +22,46 @@ func main() {
 		fmt.Fprintln(os.Stdout, version.Current())
 		return
 	}
+	if len(os.Args) > 1 && (os.Args[1] == "inspect-config" || os.Args[1] == "render-config-port") {
+		logo.Close()
+		if err := installerConfig(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if code := run(); code != 0 {
 		os.Exit(code)
 	}
+}
+
+func installerConfig(args []string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dataDir := filepath.Join(home, ".easy-deploy")
+	if len(args) == 1 && args[0] == "inspect-config" {
+		port, count, err := config.Inspect(dataDir)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(os.Stdout, "%d %d\n", port, count)
+		return err
+	}
+	if len(args) != 2 || args[0] != "render-config-port" {
+		return fmt.Errorf("无效的安装向导配置参数")
+	}
+	port, err := strconv.Atoi(args[1])
+	if err != nil {
+		return err
+	}
+	data, err := config.WithPort(dataDir, port)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(data)
+	return err
 }
 
 func run() int {

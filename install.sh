@@ -7,6 +7,7 @@ binary=/usr/local/bin/easy-deploy
 service=easy-deploy.service
 unit=/etc/systemd/system/$service
 data_dir=/root/.easy-deploy
+config_file=$data_dir/config.yaml
 marker='# 由 Easy Deploy 安装向导管理'
 transaction_dir=/usr/local/bin/.easy-deploy-transaction
 work_dir=
@@ -36,11 +37,17 @@ cleanup() {
 }
 
 begin_transaction() {
-    local state=$1
+    local state=$1 write_config=${2:-0}
     mkdir -- "$transaction_dir" || return 1
     transaction_active=1
     if [[ $state == update-* ]]; then
         install -m 0755 -- "$binary" "$transaction_dir/previous" || return 1
+    fi
+    if [[ $write_config == 1 ]]; then
+        if [[ -f $config_file ]]; then
+            cp -p -- "$config_file" "$transaction_dir/config.previous" || return 1
+        fi
+        : > "$transaction_dir/restore-config" || return 1
     fi
     printf '%s\n' "$state" > "$transaction_dir/pending.new" || return 1
     mv -fT -- "$transaction_dir/pending.new" "$transaction_dir/pending" || return 1
@@ -52,7 +59,8 @@ finish_transaction() {
     rm -f -- "$transaction_dir/pending" || return 1
     sync || return 1
     transaction_active=0
-    rm -f -- "$transaction_dir/previous" "$transaction_dir/pending.new" && rmdir -- "$transaction_dir"
+    rm -f -- "$transaction_dir/previous" "$transaction_dir/pending.new" \
+        "$transaction_dir/config.previous" "$transaction_dir/restore-config" && rmdir -- "$transaction_dir"
 }
 
 recover_transaction() {
@@ -66,7 +74,14 @@ recover_transaction() {
             if [[ -f $unit ]]; then
                 systemctl daemon-reload && systemctl disable --now "$service" || return 1
             fi
-            rm -f -- "$unit" "$binary" && systemctl daemon-reload || return 1 ;;
+            rm -f -- "$unit" "$binary" && systemctl daemon-reload || return 1
+            if [[ -f $transaction_dir/restore-config ]]; then
+                if [[ -f $transaction_dir/config.previous ]]; then
+                    write_install_config "$transaction_dir/config.previous" || return 1
+                else
+                    rm -f -- "$config_file" || return 1
+                fi
+            fi ;;
         update-active|update-inactive)
             [[ -f $transaction_dir/previous ]] || return 1
             systemctl stop "$service" && replace_binary "$transaction_dir/previous" || return 1
@@ -150,7 +165,7 @@ read_version() {
 }
 
 scan() {
-    local fragment
+    local fragment summary port=5200 count='0' data_state='不存在' port_state
     installed=0
     current='未知'
     fragment=$(systemctl show -p FragmentPath --value "$service") || fail '无法查询 systemd。'
@@ -168,13 +183,68 @@ scan() {
         current='无'
     fi
     service_state=$(systemctl is-active "$service" || true)
-    local port_state='空闲'
-    if [[ -n $(ss -H -ltn 'sport = :5200') ]]; then port_state='已占用'; fi
+    if [[ -d $data_dir ]]; then data_state='存在'; fi
+    if [[ -e $config_file || -L $config_file ]]; then
+        count='安装时读取'
+        if [[ $installed == 1 ]] && grep -aFq 'inspect-config' "$binary"; then
+            if summary=$(inspect_config "$binary"); then
+                read -r port count <<< "$summary"
+            else
+                count='读取失败'
+            fi
+        fi
+    fi
+    port_state='空闲'
+    if ! port_available "$port"; then port_state='已占用'; fi
     local install_state='未安装'
     if [[ $installed == 1 ]]; then install_state='已安装'; fi
     box 'Easy Deploy 安装向导' "安装状态：$install_state" "当前版本：$current" \
-        "服务状态：${service_state:-未知}" "默认端口 5200：$port_state" \
-        "程序路径：$binary" '运行用户：root' "数据目录：$data_dir"
+        "服务状态：${service_state:-未知}" "端口 $port：$port_state" \
+        "程序路径：$binary" '运行用户：root' "数据目录：$data_dir（$data_state）" "用户配置项：$count"
+}
+
+inspect_config() {
+    local result
+    result=$(HOME=/root timeout 5s "$1" inspect-config 9>&-) || return 1
+    [[ $result =~ ^[0-9]{1,5}\ [0-9]+$ ]] || return 1
+    printf '%s\n' "$result"
+}
+
+port_available() {
+    local listening
+    listening=$(ss -H -ltn "sport = :$1") || fail '无法检查 TCP 监听端口。'
+    [[ -z $listening ]]
+}
+
+choose_port() {
+    local requested
+    if port_available "$install_port"; then
+        printf '端口 %s 当前可用。\n' "$install_port"
+        confirm '更改监听端口？' || return 0
+    else
+        printf '端口 %s 已占用，请选择其他端口。\n' "$install_port"
+    fi
+    while :; do
+        printf '请输入端口（1–65535，q 返回）：'
+        read -r requested </dev/tty || return 1
+        [[ $requested != [qQ] ]] || return 1
+        if [[ ! $requested =~ ^[1-9][0-9]{0,4}$ ]] || (( requested > 65535 )); then
+            printf '端口必须是 1 到 65535 之间的整数。\n'
+        elif port_available "$requested"; then
+            install_port=$requested
+            return 0
+        else
+            printf '端口 %s 已占用。\n' "$requested"
+        fi
+    done
+}
+
+write_install_config() {
+    [[ ! -L $data_dir && ! -L $config_file ]] || return 1
+    mkdir -p -- "$data_dir" || return 1
+    staged=$(mktemp "$data_dir/.config.yaml.XXXXXX") || return 1
+    install -m 0600 -- "$1" "$staged" && mv -fT -- "$staged" "$config_file" || return 1
+    staged=
 }
 
 # 只读取 Release 对象的顶层字段，跳过描述文本和嵌套对象。
@@ -440,12 +510,27 @@ replace_binary() {
 }
 
 install_service() {
+    local summary install_port original_port count address write_config=0
     select_remote stable
-    box '确认安装' "目标版本：$target" "程序路径：$binary"
-    confirm '安装 Easy Deploy？' || return 0
+    box '准备安装' "目标版本：$target" "程序路径：$binary"
+    confirm '下载 Easy Deploy？' || return 0
     fetch_remote
     check_candidate
     [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
+    [[ ! -L $data_dir && ! -L $config_file ]] || fail '数据目录或配置文件是符号链接，请先核对。'
+    if [[ -e $config_file && ! -f $config_file ]]; then fail '用户配置不是普通文件。'; fi
+    summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
+    read -r original_port count <<< "$summary"
+    install_port=$original_port
+    printf '用户配置项：%s\n' "$count"
+    choose_port || return 0
+    box '确认安装' "目标版本：$target" "监听端口：$install_port" "程序路径：$binary"
+    confirm '安装 Easy Deploy？' || return 0
+    if [[ $install_port != "$original_port" || ! -e $config_file ]]; then
+        HOME=/root timeout 5s "$work_dir/candidate" render-config-port "$install_port" \
+            > "$work_dir/config.yaml" 9>&- || fail '无法生成用户配置。'
+        write_config=1
+    fi
     cat > "$work_dir/service" <<EOF
 $marker
 [Unit]
@@ -465,8 +550,11 @@ TimeoutStopSec=30s
 [Install]
 WantedBy=multi-user.target
 EOF
-    local address
-    begin_transaction install || fail '无法记录安装事务。'
+    port_available "$install_port" || fail "端口 $install_port 已被占用，请重新选择。"
+    begin_transaction install "$write_config" || fail '无法记录安装事务。'
+    if (( write_config )); then
+        write_install_config "$work_dir/config.yaml" || fail '无法写入用户配置。'
+    fi
     replace_binary "$work_dir/candidate" || fail '无法安装程序。'
     staged=$(mktemp "${unit%/*}/.easy-deploy.XXXXXX") || fail '无法创建 systemd unit 临时文件。'
     install -m 0644 -- "$work_dir/service" "$staged" && mv -fT -- "$staged" "$unit" || fail '无法写入 systemd unit。'
