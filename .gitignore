@@ -1,0 +1,34 @@
+# 前端依赖、构建产物和测试报告
+node_modules/
+.pnpm-store/
+/frontend/dist/
+/frontend/coverage/
+/frontend/.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Go 可执行文件、嵌入的前端资源和测试产物
+/backend/bin/
+/backend/dist/
+/backend/easy-deploy
+/backend/easy-deploy.exe
+/backend/internal/webembed/dist/
+*.test
+*.prof
+coverage.out
+
+# 本地环境变量和运行时文件
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.log
+/logs/
+/.local/
+
+# 编辑器和操作系统生成的文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
