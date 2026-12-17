@@ -3,11 +3,3 @@ src/data/
 src/logs/
 src/install.info
 logs/
-node_modules/
-.pnpm-store/
-src/web/dist/
-src/internal/webembed/dist/
-.local/
-bin/
-*.exe
-coverage.out
