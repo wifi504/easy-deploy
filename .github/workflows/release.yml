@@ -1,0 +1,90 @@
+name: Publish Easy Deploy
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: checks
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v7
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 构建前端
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - name: 准备前端嵌入资源
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          test -f frontend/dist/index.html
+          mkdir -p backend/internal/webembed/dist
+          cp -a frontend/dist/. backend/internal/webembed/dist/
+      - name: 构建 Linux 制品
+        working-directory: backend
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          number='(0|[1-9][0-9]*)'
+          pattern="^v$number\.$number\.$number(-beta\.$number)?$"
+          if [[ ! $RELEASE_TAG =~ $pattern ]]; then
+            printf '不支持的发布标签：%s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+          printf '%s\n' "$RELEASE_TAG" > internal/version/VERSION
+          mkdir -p dist
+          GOARCH=amd64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_amd64 ./cmd/easy-deploy
+          GOARCH=arm64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_arm64 ./cmd/easy-deploy
+      - name: 校验并核对制品版本
+        working-directory: backend/dist
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum easy-deploy_linux_amd64 easy-deploy_linux_arm64 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          test "$(./easy-deploy_linux_amd64 version)" = "$RELEASE_TAG"
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          flags=(--verify-tag --title "$RELEASE_TAG" --generate-notes)
+          if [[ $RELEASE_TAG == *-beta.* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" \
+            backend/dist/easy-deploy_linux_amd64 \
+            backend/dist/easy-deploy_linux_arm64 \
+            backend/dist/SHA256SUMS

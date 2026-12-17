@@ -1,0 +1,69 @@
+name: CI Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: 检查 Go 格式
+        run: |
+          unformatted=$(gofmt -l .)
+          if [[ -n $unformatted ]]; then
+            printf '以下 Go 文件需要运行 gofmt：\n%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: 检查 Go 模块依赖
+        run: go mod tidy -diff
+      - name: 静态检查 Go 代码
+        run: go vet ./...
+      - name: 测试后端
+        run: go test -race ./...
+      - name: 构建后端
+        env:
+          CGO_ENABLED: '0'
+        run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/easy-deploy" ./cmd/easy-deploy
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: hashFiles('frontend/package.json') != ''
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 安装前端依赖
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - name: 检查前端代码
+        if: hashFiles('frontend/package.json') != ''
+        run: pnpm run lint
+      - name: 检查前端类型
+        if: hashFiles('frontend/package.json') != ''
+        run: pnpm run typecheck

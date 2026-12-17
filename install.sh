@@ -247,30 +247,42 @@ write_install_config() {
     staged=
 }
 
-# 只读取 Release 对象的顶层字段，跳过描述文本和嵌套对象。
+# 只读取发布元数据和附件名称，排除旧版归档及缺少当前架构制品的发布。
 release_tag() {
-    awk -v channel="$1" '
+    awk -v channel="$1" -v binary_asset="easy-deploy_linux_$arch" '
         function consume(token) {
-            if (found && channel != "beta") return
             if (depth == 0 && !started) {
                 started = 1
-                release_depth = channel == "beta" ? 2 : 1
+                release_depth = channel == "specific" ? 1 : 2
                 if (token != (release_depth == 2 ? "[" : "{")) exit 1
             }
             if (token == "{" || token == "[") {
                 depth++
-                if (token == "{" && depth == release_depth) tag = draft = prerelease = field = ""
+                if (token == "{" && depth == release_depth) {
+                    tag = draft = prerelease = field = ""
+                    has_binary = has_checksums = 0
+                }
+                if (token == "[" && depth == release_depth + 1 && field == "\"assets\"") asset_depth = depth
+                if (token == "{" && asset_depth && depth == asset_depth + 1) asset_field = ""
             } else if (token == "}" || token == "]") {
                 if (token == "}" && depth == release_depth) {
                     count++
-                    if (tag != "" && draft == "false" &&
-                        (channel != "beta" || (prerelease == "true" && tag ~ /-beta([.+-]|[0-9]|$)/))) {
+                    if (tag != "" && draft == "false" && has_binary && has_checksums &&
+                        (channel == "specific" || (channel == "stable" && prerelease == "false") ||
+                         (channel == "beta" && prerelease == "true" && tag ~ /-beta([.+-]|[0-9]|$)/))) {
                         print tag
-                        found = 1
-                        if (channel != "beta") return
                     }
                 }
+                if (token == "]" && depth == asset_depth) asset_depth = 0
                 depth--
+            } else if (asset_depth && depth == asset_depth + 1) {
+                if (token == ",") asset_field = ""
+                else if (asset_field == "" && token ~ /^"/) asset_field = token
+                else if (asset_field == "\"name\"" && token ~ /^"/) {
+                    name = substr(token, 2, length(token)-2)
+                    if (name == binary_asset) has_binary = 1
+                    if (name == "SHA256SUMS") has_checksums = 1
+                }
             } else if (depth == release_depth) {
                 if (token == ",") field = ""
                 else if (field == "" && token ~ /^"/) field = token
@@ -280,7 +292,6 @@ release_tag() {
             }
         }
         {
-            if (found && channel != "beta") next
             rest = $0
             while (length(rest)) {
                 if (match(rest, /^[[:space:]]+/)) rest = substr(rest, RLENGTH+1)
@@ -292,37 +303,53 @@ release_tag() {
             }
         }
         END {
-            if (channel == "beta" && count == 100 && depth == 0) print "next-page"
-            else if (!found && channel != "beta") exit 1
+            if (!started || depth != 0) exit 1
+            if (channel != "specific" && count == 100) print "next-page"
         }
     '
 }
 
 find_release() {
-    local channel=$1 requested=${2:-} page=1 tags tag best='' more
+    local channel=$1 requested=${2:-} page=1 tags tag best='' more status
     local api="https://api.github.com/repos/$repo/releases"
     case $channel in
-        stable) curl -fsSL --retry 3 --retry-delay 1 --max-time 30 "$api/latest" | release_tag stable ;;
-        specific) curl -fsSL --retry 3 --retry-delay 1 --max-time 30 "$api/tags/$requested" | release_tag specific ;;
-        beta)
+        specific)
+            status=$(curl -sSL --retry 3 --retry-delay 1 --max-time 30 -w '%{http_code}' \
+                -o "$work_dir/releases.json" "$api/tags/$requested") || return 1
+            [[ $status != 404 ]] || return 2
+            [[ $status == 200 ]] || return 1
+            tags=$(release_tag specific < "$work_dir/releases.json") || return 1
+            [[ $tags == "$requested" ]] || return 2
+            printf '%s\n' "$tags" ;;
+        stable|beta)
             while :; do
                 curl -fsSL --retry 3 --retry-delay 1 --max-time 30 -o "$work_dir/releases.json" "$api?per_page=100&page=$page" || return 1
-                tags=$(release_tag beta < "$work_dir/releases.json") || return 1
+                tags=$(release_tag "$channel" < "$work_dir/releases.json") || return 1
                 more=0
                 while IFS= read -r tag; do
                     if [[ $tag == next-page ]]; then more=1; continue; fi
+                    if [[ $channel == stable && ${tag%%+*} == *-* ]]; then continue; fi
                     if valid_version "$tag" && { [[ -z $best ]] || version_less "$best" "$tag"; }; then best=$tag; fi
                 done <<< "$tags"
                 if (( ! more )); then break; fi
                 page=$((page + 1))
             done
-            [[ -n $best ]] && printf '%s\n' "$best" ;;
+            [[ -n $best ]] || return 2
+            printf '%s\n' "$best" ;;
     esac
 }
 
 select_remote() {
-    local channel=$1 requested=${2:-}
-    target=$(find_release "$channel" "$requested") || fail '找不到可用的发布版本。'
+    local channel=$1 requested=${2:-} status=0
+    target=$(find_release "$channel" "$requested") || status=$?
+    if (( status == 2 )); then
+        case $channel in
+            stable) fail "尚无可安装的 Easy Deploy Go 稳定版（Linux $arch）。请在发布二进制和 SHA256SUMS 后重试。" ;;
+            beta) fail "尚无可用的 Easy Deploy Go beta 版（Linux $arch）。" ;;
+            specific) fail "发布 $requested 缺少 Linux $arch 二进制或 SHA256SUMS，或尚未发布。" ;;
+        esac
+    fi
+    (( status == 0 )) || fail '无法查询 GitHub 发布，请检查网络或稍后重试。'
     valid_version "$target" || fail "发布标签格式无效：$target"
 }
 

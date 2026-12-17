@@ -12,4 +12,14 @@ bash <(curl -fsSL https://raw.githubusercontent.com/wifi504/easy-deploy/main/ins
 
 向导默认安装最新稳定版，程序路径固定为 `/usr/local/bin/easy-deploy`。首次安装会检查监听端口（默认 5200），可在启动前更改。再次运行可更新或卸载。更新可选稳定版、beta、指定版本或服务器上的本地二进制文件，卸载默认保留 `/root/.easy-deploy/`。
 
+## 构建与发布
+
+在 Linux 开发环境的仓库根目录运行，使用 `backend/go.mod` 指定的 Go 版本。
+
+```bash
+go -C backend build -o bin/easy-deploy ./cmd/easy-deploy
+```
+
+开发构建使用源码中的 `DEV`。推送 `vX.Y.Z` 或 `vX.Y.Z-beta.N` 标签后，发布 workflow 先运行 CI Check，再将标签写入构建环境的 `VERSION`，用 `go build` 生成 Linux amd64、arm64 制品，并将它们和 `SHA256SUMS` 上传到 Release。
+
 本项目采用 [MIT 许可证](LICENSE)。
