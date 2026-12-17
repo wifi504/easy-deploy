@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		// 恢复被 logo 接管的标准输出，确保命令只输出版本号。
+		logo.Close()
+		fmt.Fprintln(os.Stdout, version.Current())
+		return
+	}
 	if code := run(); code != 0 {
 		os.Exit(code)
 	}
