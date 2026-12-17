@@ -1,0 +1,26 @@
+# HTTP 服务配置。
+server:
+  # 监听所有网卡的 TCP 端口，必须是 1 到 65535 之间的整数。
+  port: 5200
+  # 读取 HTTP 请求头的超时秒数，必须是 1 到 9223372036 之间的整数。
+  read_header_timeout_seconds: 5
+
+# logo 日志配置。
+logs:
+  # 最低日志级别，可选 debug、info、warn、error、off。
+  level: info
+  # 日志目录，必须是相对于 ~/.easy-deploy/ 的子目录路径。
+  dir: logs
+  # 单个日志文件达到此大小时轮转，单位 MB，使用正整数。
+  max_size_mb: 10
+  # 是否用 gzip 压缩归档，可选 true 或 false。
+  compress: true
+  # 最多保留的归档文件数量，使用正整数。
+  max_backups: 30
+  # 归档保留天数，使用非负整数，0 表示不按天数删除。
+  max_age_days: 30
+  # 是否同时输出到控制台，可选 true 或 false。
+  stdout: true
+  # 可按 scopes.<域>.level 和 scopes.<域>.modules.<模块>.level 覆盖级别。
+  # 域和模块为 app/config、app/server、gin/engine、gin/access。省略级别时继承上一级。
+  scopes: {}
