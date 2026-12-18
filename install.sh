@@ -552,6 +552,26 @@ wait_for_http() {
     return 1
 }
 
+show_running_result() {
+    local title=$1 loopback_url=$2 port address
+    local -a rows=("当前版本：$target" "访问地址：$loopback_url")
+    port=${loopback_url%/}
+    port=${port##*:}
+    while IFS= read -r address; do
+        if [[ -n $address ]]; then rows+=("$address"); fi
+    done < <(ip -o addr show up | awk -v port="$port" '
+        ($3 == "inet" || $3 == "inet6") && $2 != "lo" && $0 !~ / (tentative|dadfailed)( |$)/ {
+            if ($3 == "inet6" && $0 ~ / scope link( |$)/) next
+            sub(/\/.*/, "", $4)
+            if (seen[$4]++) next
+            sub(/@.*/, "", $2)
+            host = $3 == "inet6" ? "[" $4 "]" : $4
+            printf "访问地址（%s）：http://%s:%s/\n", $2, host, port
+        }
+    ')
+    box "$title" "${rows[@]}"
+}
+
 replace_binary() {
     staged=$(mktemp /usr/local/bin/.easy-deploy.XXXXXX) || return 1
     if ! { install -m 0755 -- "$1" "$staged" && mv -fT -- "$staged" "$binary"; }; then
@@ -637,7 +657,7 @@ EOF
     staged=
     systemctl daemon-reload && systemctl enable --now "$service" && address=$(wait_for_http) || fail '安装未通过服务就绪检查。'
     finish_transaction || fail '无法完成安装事务。'
-    box '安装完成' "当前版本：$target" "访问地址：$address"
+    show_running_result '安装完成' "$address"
 }
 
 number_less() {
@@ -708,7 +728,7 @@ update_service() {
     if [[ $state == update-active ]]; then
         systemctl restart "$service" && address=$(wait_for_http) || fail '新版未通过服务就绪检查。'
         finish_transaction || fail '无法完成更新事务。'
-        box '更新完成' "当前版本：$target" "访问地址：$address"
+        show_running_result '更新完成' "$address"
     else
         finish_transaction || fail '无法完成更新事务。'
         box '更新完成' "当前版本：$target" '服务保持停止，启动后才会检查 HTTP 就绪状态。'
@@ -735,7 +755,7 @@ uninstall_service() {
 
 [[ $EUID == 0 ]] || fail '请以 root 身份运行安装向导。'
 [[ $(uname -s) == Linux ]] || fail '仅支持 Linux。'
-for command in curl systemctl ss flock timeout sha256sum awk od wc stty stat uname grep mktemp install chmod mv rm cp cat sleep mkdir rmdir sync; do
+for command in curl systemctl ss ip flock timeout sha256sum awk od wc stty stat uname grep mktemp install chmod mv rm cp cat sleep mkdir rmdir sync; do
     command -v "$command" >/dev/null || fail "缺少必要命令：$command"
 done
 # 在默认字符集为 ASCII 的系统上，优先使用系统提供的 UTF-8 locale。
