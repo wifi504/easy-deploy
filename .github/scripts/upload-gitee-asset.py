@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pycurl
@@ -24,7 +25,7 @@ def main():
         waiting = complete
         return 0
 
-    with pycurl.Curl() as transfer:
+    with closing(pycurl.Curl()) as transfer:
         transfer.setopt(pycurl.URL, url)
         transfer.setopt(pycurl.HTTP_VERSION, pycurl.CURL_HTTP_VERSION_1_1)
         transfer.setopt(pycurl.HTTPHEADER, ["Expect:"])
