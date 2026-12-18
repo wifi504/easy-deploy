@@ -149,6 +149,7 @@ jobs:
             backend/dist/easy-deploy_linux_arm64 \
             backend/dist/SHA256SUMS
       - name: 发布 Gitee Release
+        timeout-minutes: 45
         env:
           GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -201,23 +202,43 @@ jobs:
           esac
           release_id=$(jq -er --arg tag "$RELEASE_TAG" --argjson beta "$prerelease" \
             'select(.tag_name == $tag and .prerelease == $beta) | .id' "$verification/release.json")
+          failed=()
           for file in "${files[@]}"; do
             download="https://gitee.com/wifi504/easy-deploy/releases/download/$RELEASE_TAG/$file"
-            status=$(curl --silent --show-error --location --max-time 120 \
-              --output "$verification/gitee/$file" --write-out '%{http_code}' "$download")
-            case "$status" in
-              200) ;;
-              404)
-                printf '上传 Gitee 附件 %s\n' "$file"
-                curl --fail --silent --show-error --http1.1 --header 'Expect:' \
-                  --connect-timeout 15 --max-time 180 \
+            verified=false
+            for attempt in 1 2; do
+              status=$(curl --silent --show-error --location --max-time 120 \
+                --output "$verification/gitee/$file" --write-out '%{http_code}' "$download") || status=000
+              if [[ $status == 200 ]]; then
+                if cmp -- "$file" "$verification/gitee/$file"; then verified=true; fi
+                break
+              fi
+              if [[ $status == 404 ]]; then
+                printf '上传 Gitee 附件 %s（%s 字节，第 %s 次）\n' "$file" "$(wc -c < "$file")" "$attempt"
+                # 即使上传超时，也先回读检查，避免重复上传已落盘的附件。
+                if curl --fail --silent --show-error --http1.1 --header 'Expect:' \
+                  --connect-timeout 15 --max-time 480 \
                   --form-string "access_token=$GITEE_RELEASE_TOKEN" \
-                  --form "file=@$file" --output /dev/null "$api/$release_id/attach_files"
-                curl --fail --silent --show-error --location --max-time 120 \
-                  --retry 3 --retry-all-errors --output "$verification/gitee/$file" "$download"
-                ;;
-              *) printf '查询 Gitee 附件 %s 失败（HTTP %s）\n' "$file" "$status" >&2; exit 1 ;;
-            esac
-            cmp -- "$file" "$verification/gitee/$file"
+                  --form "file=@$file" --output /dev/null \
+                  --write-out 'HTTP %{http_code}, uploaded=%{size_upload}, speed=%{speed_upload}, first_byte=%{time_starttransfer}s, total=%{time_total}s\n' \
+                  "$api/$release_id/attach_files"; then
+                  if curl --fail --silent --show-error --location --max-time 120 \
+                    --retry 3 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
+                    --output "$verification/gitee/$file" "$download" &&
+                    cmp -- "$file" "$verification/gitee/$file"; then
+                    verified=true
+                  fi
+                  break
+                fi
+              else
+                printf '查询 Gitee 附件 %s 失败（HTTP %s）\n' "$file" "$status" >&2
+              fi
+              if (( attempt == 1 )); then sleep 5; fi
+            done
+            if [[ $verified != true ]]; then failed+=("$file"); fi
           done
+          if (( ${#failed[@]} )); then
+            printf 'Gitee 附件未通过回读校验：%s\n' "${failed[*]}" >&2
+            exit 1
+          fi
           (cd "$verification/gitee" && sha256sum --check SHA256SUMS)
