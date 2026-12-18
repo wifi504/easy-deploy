@@ -102,6 +102,12 @@ confirm() {
 
 display_width() { printf '%s\n' "$1" | wc -L; }
 
+clear_screen() {
+    if [[ -t 1 && ${TERM:-} != dumb ]]; then
+        printf '\033[H\033[2J'
+    fi
+}
+
 box() {
     local title=$1 row line char title_width row_width width columns terminal_size divider
     local padding i
@@ -119,6 +125,7 @@ box() {
     if (( width > columns - 4 && columns > title_width + 5 )); then width=$((columns - 4)); fi
     printf -v divider '%*s' "$((width + 2))" ''
     divider=${divider// /─}
+    clear_screen
     printf '╭─ %s %s╮\n' "$title" "${divider:0:width-title_width-1}"
     for row in "$@"; do
         row=${row//[[:cntrl:]]/ }
@@ -556,6 +563,7 @@ prepare_remote_install() {
 
 install_service() {
     local choice summary install_port original_port count address write_config=0
+    clear_screen
     printf '请选择安装来源：\n1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
     read -r choice </dev/tty || return 0
     case $choice in
@@ -571,6 +579,7 @@ install_service() {
     summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
     read -r original_port count <<< "$summary"
     install_port=$original_port
+    clear_screen
     printf '用户配置项：%s\n' "$count"
     choose_port || return 0
     box '确认安装' "目标版本：$target" "监听端口：$install_port" "程序路径：$binary"
@@ -654,6 +663,7 @@ version_less() {
 
 update_service() {
     local choice requested address comparison state=update-inactive
+    clear_screen
     printf '1. 最新稳定版（默认）\n2. 最新 beta 版\n3. 指定版本\n4. 本地文件\n0. 返回\n请选择：'
     read -r choice </dev/tty || return 0
     case $choice in
