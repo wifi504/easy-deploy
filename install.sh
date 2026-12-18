@@ -226,17 +226,16 @@ port_available() {
 choose_port() {
     local requested config_count=$1 back can_keep
     while :; do
-        clear_screen
-        printf '用户配置项：%s\n' "$config_count"
         can_keep=0
         if port_available "$install_port"; then
             can_keep=1
             back='返回端口确认'
-            printf '端口 %s 当前可用。\n' "$install_port"
+            box '配置监听端口' "用户配置项：$config_count" "当前端口：$install_port（可用）"
             confirm '更改监听端口？' || return 0
         else
             back='返回安装来源'
-            printf '端口 %s 已占用，请选择其他端口。\n' "$install_port"
+            box '配置监听端口' "用户配置项：$config_count" "当前端口：$install_port（已占用）"
+            printf '请选择其他端口。\n'
         fi
         while :; do
             printf '请输入端口（1–65535，q %s）：' "$back"
@@ -384,6 +383,7 @@ format_size() {
 
 show_progress() {
     local percent=$1 received=$2 total=$3 speed=$4 label total_label='未知'
+    local phase=${5:-}
     local fill bar track=------------------------
     local blocks='########################'
     if (( total > 0 )); then total_label=$(format_size "$total"); fi
@@ -396,8 +396,8 @@ show_progress() {
         bar="${track:0:fill}#${track:fill+1}"
         label='--%'
     fi
-    printf '\r\033[2K[%s] %s (%s/%s) %s/s' \
-        "$bar" "$label" "$(format_size "$received")" "$total_label" "$(format_size "$speed")" >/dev/tty
+    printf '\r\033[2K[%s] %s (%s/%s) %s/s%s' \
+        "$bar" "$label" "$(format_size "$received")" "$total_label" "$(format_size "$speed")" "${phase:+  $phase}" >/dev/tty
 }
 
 monitor_download() {
@@ -498,9 +498,17 @@ fetch_remote() {
     local base="https://github.com/$repo/releases/download/$target" checksum
     local asset=easy-deploy_linux_$arch
     local download_total downloaded_bytes download_speed
-    curl -fsSL --retry 3 --retry-delay 1 --max-time 30 -o "$work_dir/SHA256SUMS" "$base/SHA256SUMS" || fail '下载 SHA256SUMS 失败。'
+    show_progress 0 0 0 0 '正在连接下载源…'
+    if ! curl -fsSL --retry 3 --retry-delay 1 --max-time 30 -o "$work_dir/SHA256SUMS" "$base/SHA256SUMS" 2> "$work_dir/checksum.error"; then
+        printf '\n' >/dev/tty
+        cat -- "$work_dir/checksum.error" >&2
+        fail '下载 SHA256SUMS 失败。'
+    fi
     checksum=$(awk -v file="$asset" '$2 == file || $2 == "*" file { print $1 }' "$work_dir/SHA256SUMS")
-    [[ $checksum =~ ^[0-9a-fA-F]{64}$ ]] || fail "找不到唯一且有效的 $asset 校验值。"
+    if [[ ! $checksum =~ ^[0-9a-fA-F]{64}$ ]]; then
+        printf '\n' >/dev/tty
+        fail "找不到唯一且有效的 $asset 校验值。"
+    fi
     download_binary "$base/$asset" "$work_dir/candidate" "$checksum" || fail '下载或校验二进制失败。'
     show_progress 100 "$downloaded_bytes" "$download_total" "$download_speed"
     printf '\n' >/dev/tty
@@ -565,8 +573,8 @@ select_local_file() {
     target=$candidate_version
 }
 
-download_install_candidate() {
-    box '准备安装' "目标版本：$target" "程序路径：$binary"
+download_remote_candidate() {
+    box "$1" "目标版本：$target" "程序路径：$binary"
     fetch_remote
     check_candidate
 }
@@ -576,12 +584,12 @@ install_service() {
     [[ ! -L $data_dir && ! -L $config_file ]] || fail '数据目录或配置文件是符号链接，请先核对。'
     if [[ -e $config_file && ! -f $config_file ]]; then fail '用户配置不是普通文件。'; fi
     while :; do
-        clear_screen
-        printf '请选择安装来源：\n1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
+        box '选择安装来源' "系统架构：Linux $arch"
+        printf '1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
         read -r choice </dev/tty || return 0
         case $choice in
-            ''|1) select_remote stable; download_install_candidate ;;
-            2) select_remote beta; download_install_candidate ;;
+            ''|1) select_remote stable; download_remote_candidate '下载安装文件' ;;
+            2) select_remote beta; download_remote_candidate '下载安装文件' ;;
             3) select_local_file || return 0 ;;
             0) return 0 ;;
             *) fail '无效选项。' ;;
@@ -673,7 +681,7 @@ version_less() {
 
 update_service() {
     local choice requested address comparison state=update-inactive
-    clear_screen
+    box '选择更新来源' "当前版本：$current"
     printf '1. 最新稳定版（默认）\n2. 最新 beta 版\n3. 指定版本\n4. 本地文件\n0. 返回\n请选择：'
     read -r choice </dev/tty || return 0
     case $choice in
@@ -692,7 +700,7 @@ update_service() {
     if [[ $current == "$target" ]]; then comparison='覆盖安装'; elif version_less "$target" "$current"; then comparison='降级'; fi
     box "确认$comparison" "$current → $target" "程序路径：$binary" '失败时恢复程序，运行数据不会自动回退。'
     confirm "执行$comparison？" || return 0
-    if [[ $choice != 4 ]]; then fetch_remote; check_candidate; fi
+    if [[ $choice != 4 ]]; then download_remote_candidate '下载更新文件'; fi
     [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
     if systemctl is-active --quiet "$service"; then state=update-active; fi
     begin_transaction "$state" || fail '无法备份当前程序或记录更新事务。'
