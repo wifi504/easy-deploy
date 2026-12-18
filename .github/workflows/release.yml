@@ -5,24 +5,32 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 已在 GitHub 发布、需要补发到 Gitee 的版本标签
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   checks:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
   release:
+    if: always() && (needs.checks.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'skipped'))
     needs: checks
     permissions:
       contents: write
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
       VERSION_TAG_PATTERN: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$'
     defaults:
       run:
@@ -32,29 +40,39 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: 核对补发版本
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $RELEASE_TAG =~ $VERSION_TAG_PATTERN ]]
+          gh release view "$RELEASE_TAG" --json body,isDraft |
+            jq -er 'select(.isDraft == false) | .body' > "$RUNNER_TEMP/release-notes.md"
       - uses: actions/setup-go@v7
+        if: github.event_name == 'push'
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v7
-        if: hashFiles('frontend/package.json') != ''
+        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
         with:
           node-version: '22'
           package-manager-cache: false
       - name: 构建前端
-        if: hashFiles('frontend/package.json') != ''
+        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
         working-directory: frontend
         run: |
           corepack enable
           pnpm install --frozen-lockfile
           pnpm run build
       - name: 准备前端嵌入资源
-        if: hashFiles('frontend/package.json') != ''
+        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
         run: |
           test -f frontend/dist/index.html
           mkdir -p backend/internal/webembed/dist
           cp -a frontend/dist/. backend/internal/webembed/dist/
       - name: 构建 Linux 制品
+        if: github.event_name == 'push'
         working-directory: backend
         env:
           CGO_ENABLED: '0'
@@ -69,12 +87,14 @@ jobs:
           GOARCH=amd64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_amd64 ./cmd/easy-deploy
           GOARCH=arm64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_arm64 ./cmd/easy-deploy
       - name: 校验并核对制品版本
+        if: github.event_name == 'push'
         working-directory: backend/dist
         run: |
           sha256sum easy-deploy_linux_amd64 easy-deploy_linux_arm64 > SHA256SUMS
           sha256sum --check SHA256SUMS
           test "$(./easy-deploy_linux_amd64 version)" = "$RELEASE_TAG"
       - name: 生成发布说明
+        if: github.event_name == 'push'
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
           tags=$(git tag --merged "$RELEASE_TAG")
@@ -113,6 +133,7 @@ jobs:
               "$previous" "$RELEASE_TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG"
           } > "$notes"
       - name: 发布 GitHub Release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -128,7 +149,6 @@ jobs:
             backend/dist/easy-deploy_linux_arm64 \
             backend/dist/SHA256SUMS
       - name: 发布 Gitee Release
-        working-directory: backend/dist
         env:
           GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -162,6 +182,10 @@ jobs:
           if [[ $RELEASE_TAG == *-beta.* ]]; then prerelease=true; fi
           status=$(curl --silent --show-error --max-time 30 --output "$verification/release.json" \
             --write-out '%{http_code}' "$api/tags/$RELEASE_TAG")
+          # Gitee 查不到发行版时也可能返回 HTTP 200 和 JSON null。
+          if [[ $status == 200 ]] && jq -e '. == null' "$verification/release.json" >/dev/null; then
+            status=404
+          fi
           case "$status" in
             200) ;;
             404)
