@@ -1,34 +1,32 @@
 <template>
-  <a-scrollbar outer-class="h-dvh" class="h-full overflow-auto bg-canvas">
-    <main class="box-border grid min-h-full place-items-center px-4 py-8">
-      <a-card class="box-border w-full min-w-0" :class="setup ? 'max-w-md' : 'max-w-sm'">
-        <h1 class="m-0 mb-5 flex items-center justify-center gap-2 text-lg font-semibold sm:text-xl">
-          <img :src="logoUrl" alt="" width="32" height="32" class="shrink-0">
-          <span class="min-w-0 text-center">Easy Deploy {{ setup ? '创建首位用户' : '登录' }}</span>
-        </h1>
-        <p v-if="setup" class="m-0 mb-5 text-sm text-[var(--color-text-2)]">
-          创建账号后即可登录管理后台。
-        </p>
-        <a-form :model="form" layout="vertical" @submit-success="submit">
-          <a-form-item field="username" label="用户名" :rules="[{ required: true, message: '请输入用户名' }]">
-            <a-input v-model="form.username" autocomplete="username" :max-length="32" />
-          </a-form-item>
-          <a-form-item field="password" label="密码" :rules="[{ required: true, message: '请输入密码' }]">
-            <a-input-password v-model="form.password" :autocomplete="setup ? 'new-password' : 'current-password'" :placeholder="setup ? '至少 12 个字符，最多 72 字节' : undefined" />
-          </a-form-item>
-          <a-form-item v-if="setup" field="confirmation" label="确认密码" :rules="[{ required: true, message: '请再次输入密码' }]">
-            <a-input-password v-model="form.confirmation" autocomplete="new-password" />
-          </a-form-item>
-          <a-alert v-if="error" class="mb-4" type="error">
-            {{ error }}
-          </a-alert>
-          <a-button type="primary" html-type="submit" long :loading="busy">
-            {{ setup ? '创建用户' : '登录' }}
-          </a-button>
-        </a-form>
-      </a-card>
-    </main>
-  </a-scrollbar>
+  <guest-layout>
+    <a-card class="box-border w-full min-w-0" :class="setup ? 'max-w-md' : 'max-w-sm'">
+      <h1 class="m-0 mb-5 flex items-center justify-center gap-2 text-lg font-semibold sm:text-xl">
+        <img :src="logoUrl" alt="" width="32" height="32" class="shrink-0">
+        <span class="min-w-0 text-center">Easy Deploy {{ setup ? '创建首位用户' : '登录' }}</span>
+      </h1>
+      <p v-if="setup" class="m-0 mb-5 text-sm text-[var(--color-text-2)]">
+        创建账号后即可登录管理后台。
+      </p>
+      <a-form :model="form" layout="vertical" @submit-success="submit">
+        <a-form-item field="username" label="用户名" :rules="[{ required: true, message: '请输入用户名' }]">
+          <a-input v-model="form.username" autocomplete="username" :max-length="32" />
+        </a-form-item>
+        <a-form-item field="password" label="密码" :rules="[{ required: true, message: '请输入密码' }]">
+          <a-input-password v-model="form.password" :autocomplete="setup ? 'new-password' : 'current-password'" :placeholder="setup ? '至少 12 个字符，最多 72 字节' : undefined" />
+        </a-form-item>
+        <a-form-item v-if="setup" field="confirmation" label="确认密码" :rules="[{ required: true, message: '请再次输入密码' }]">
+          <a-input-password v-model="form.confirmation" autocomplete="new-password" />
+        </a-form-item>
+        <a-alert v-if="error" class="mb-4" type="error">
+          {{ error }}
+        </a-alert>
+        <a-button type="primary" html-type="submit" long :loading="busy">
+          {{ setup ? '创建用户' : '登录' }}
+        </a-button>
+      </a-form>
+    </a-card>
+  </guest-layout>
 </template>
 
 <script setup lang="ts">

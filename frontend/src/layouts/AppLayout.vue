@@ -9,6 +9,7 @@
         </a-tag>
       </div>
       <div class="flex items-center gap-3">
+        <theme-switcher />
         <span>{{ username }}</span>
         <a-button type="text" @click="$emit('logout')">
           退出登录
@@ -16,7 +17,7 @@
       </div>
     </header>
     <div class="flex min-h-0 flex-1 flex-col sm:flex-row">
-      <aside class="bg-surface sm:w-56 sm:shrink-0">
+      <aside class="bg-surface [--color-menu-light-bg:var(--color-bg-1)] sm:w-56 sm:shrink-0">
         <a-scrollbar outer-class="sm:h-full" class="max-h-[35dvh] overflow-auto sm:h-full sm:max-h-none">
           <nav aria-label="后台导航">
             <a-menu :selected-keys="['dashboard']" @menu-item-click="router.push({ name: 'dashboard' })">

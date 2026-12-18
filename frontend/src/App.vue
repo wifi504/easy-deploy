@@ -1,17 +1,15 @@
 <template>
-  <a-scrollbar v-if="loading || error" outer-class="h-dvh" class="h-full overflow-auto bg-canvas">
-    <main class="box-border grid min-h-full place-items-center p-4">
-      <a-spin v-if="loading" aria-label="正在检查登录状态" />
-      <div v-else class="flex w-full max-w-sm flex-col gap-4">
-        <a-alert type="error">
-          {{ error }}
-        </a-alert>
-        <a-button @click="loadStatus">
-          重试
-        </a-button>
-      </div>
-    </main>
-  </a-scrollbar>
+  <guest-layout v-if="loading || error">
+    <a-spin v-if="loading" aria-label="正在检查登录状态" />
+    <div v-else class="flex w-full max-w-sm flex-col gap-4">
+      <a-alert type="error">
+        {{ error }}
+      </a-alert>
+      <a-button @click="loadStatus">
+        重试
+      </a-button>
+    </div>
+  </guest-layout>
   <app-layout v-else-if="user" :username="user.username" :version="version" @logout="logout">
     <router-view />
   </app-layout>

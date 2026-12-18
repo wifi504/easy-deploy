@@ -2,8 +2,18 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
+body {
+  --app-canvas: var(--color-fill-2);
+  background-color: var(--app-canvas);
+  color: var(--color-text-1);
+}
+
+body[arco-theme='dark'] {
+  --app-canvas: var(--color-bg-2);
+}
+
 @theme inline {
-  --color-canvas: var(--color-fill-2);
+  --color-canvas: var(--app-canvas);
   --color-surface: var(--color-bg-1);
   --color-divider: var(--color-border-2);
 }
