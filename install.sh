@@ -536,13 +536,35 @@ replace_binary() {
     staged=
 }
 
-install_service() {
-    local summary install_port original_port count address write_config=0
-    select_remote stable
+select_local_file() {
+    local source
+    printf '请输入服务器上的文件绝对路径：'
+    read -r source </dev/tty || return 1
+    [[ $source == /* && -f $source && -r $source ]] || fail '需要可读取的本地文件绝对路径。'
+    confirm '向导将以 root 执行此文件以读取版本。确认文件来源可信？' || return 1
+    cp -- "$source" "$work_dir/candidate" || fail '无法复制本地文件。'
+    check_candidate
+    target=$candidate_version
+}
+
+prepare_remote_install() {
     box '准备安装' "目标版本：$target" "程序路径：$binary"
-    confirm '下载 Easy Deploy？' || return 0
+    confirm '下载 Easy Deploy？' || return 1
     fetch_remote
     check_candidate
+}
+
+install_service() {
+    local choice summary install_port original_port count address write_config=0
+    printf '请选择安装来源：\n1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
+    read -r choice </dev/tty || return 0
+    case $choice in
+        ''|1) select_remote stable; prepare_remote_install || return 0 ;;
+        2) select_remote beta; prepare_remote_install || return 0 ;;
+        3) select_local_file || return 0 ;;
+        0) return 0 ;;
+        *) fail '无效选项。' ;;
+    esac
     [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
     [[ ! -L $data_dir && ! -L $config_file ]] || fail '数据目录或配置文件是符号链接，请先核对。'
     if [[ -e $config_file && ! -f $config_file ]]; then fail '用户配置不是普通文件。'; fi
@@ -631,7 +653,7 @@ version_less() {
 }
 
 update_service() {
-    local choice requested source address comparison state=update-inactive
+    local choice requested address comparison state=update-inactive
     printf '1. 最新稳定版（默认）\n2. 最新 beta 版\n3. 指定版本\n4. 本地文件\n0. 返回\n请选择：'
     read -r choice </dev/tty || return 0
     case $choice in
@@ -642,14 +664,7 @@ update_service() {
             read -r requested </dev/tty || return 0
             valid_version "$requested" || fail '发布标签格式无效。'
             select_remote specific "$requested" ;;
-        4)
-            printf '请输入服务器上的文件绝对路径：'
-            read -r source </dev/tty || return 0
-            [[ $source == /* && -f $source && -r $source ]] || fail '需要可读取的本地文件绝对路径。'
-            confirm '向导将以 root 执行此文件以读取版本。确认文件来源可信？' || return 0
-            cp -- "$source" "$work_dir/candidate"
-            check_candidate
-            target=$candidate_version ;;
+        4) select_local_file || return 0 ;;
         0) return 0 ;;
         *) fail '无效选项。' ;;
     esac
