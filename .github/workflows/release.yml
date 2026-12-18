@@ -21,12 +21,16 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      VERSION_TAG_PATTERN: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$'
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
@@ -53,13 +57,10 @@ jobs:
       - name: 构建 Linux 制品
         working-directory: backend
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
           CGO_ENABLED: '0'
           GOOS: linux
         run: |
-          number='(0|[1-9][0-9]*)'
-          pattern="^v$number\.$number\.$number(-beta\.$number)?$"
-          if [[ ! $RELEASE_TAG =~ $pattern ]]; then
+          if [[ ! $RELEASE_TAG =~ $VERSION_TAG_PATTERN ]]; then
             printf '不支持的发布标签：%s\n' "$RELEASE_TAG" >&2
             exit 1
           fi
@@ -69,18 +70,53 @@ jobs:
           GOARCH=arm64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_arm64 ./cmd/easy-deploy
       - name: 校验并核对制品版本
         working-directory: backend/dist
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           sha256sum easy-deploy_linux_amd64 easy-deploy_linux_arm64 > SHA256SUMS
           sha256sum --check SHA256SUMS
           test "$(./easy-deploy_linux_amd64 version)" = "$RELEASE_TAG"
+      - name: 生成发布说明
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          tags=$(git tag --merged "$RELEASE_TAG")
+          matches=()
+          while IFS= read -r tag; do
+            if [[ $tag != "$RELEASE_TAG" && $tag =~ $VERSION_TAG_PATTERN ]]; then
+              matches+=(--match "$tag")
+            fi
+          done <<< "$tags"
+          if (( ${#matches[@]} == 0 )); then
+            printf 'Easy Deploy %s 发布。\n' "$RELEASE_TAG" > "$notes"
+            exit 0
+          fi
+
+          previous=$(git describe --tags --abbrev=0 "${matches[@]}" "$RELEASE_TAG")
+          changes=$(git log --format='%h%x09%s' "$previous..$RELEASE_TAG")
+          declare -A groups=()
+          conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?(!)?: (.+)$'
+          while IFS=$'\t' read -r hash subject; do
+            [[ -n $hash ]] || continue
+            kind=other
+            if [[ $subject =~ $conventional ]]; then
+              kind=${BASH_REMATCH[1]}
+              subject=${BASH_REMATCH[4]}
+            fi
+            printf -v entry -- '- %s (%s)\n' "$subject" "$hash"
+            groups[$kind]+=$entry
+          done <<< "$changes"
+
+          {
+            for kind in feat fix docs style refactor perf test build ci chore revert other; do
+              [[ -n ${groups[$kind]:-} ]] || continue
+              printf '## %s\n\n%s\n' "$kind" "${groups[$kind]}"
+            done
+            printf '[完整变更记录：%s...%s](%s/%s/compare/%s...%s)\n' \
+              "$previous" "$RELEASE_TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG"
+          } > "$notes"
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          flags=(--verify-tag --title "$RELEASE_TAG" --generate-notes)
+          flags=(--verify-tag --title "Easy Deploy $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ $RELEASE_TAG == *-beta.* ]]; then
             flags+=(--prerelease --latest=false)
           fi

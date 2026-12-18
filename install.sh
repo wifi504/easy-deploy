@@ -344,8 +344,8 @@ select_remote() {
     target=$(find_release "$channel" "$requested") || status=$?
     if (( status == 2 )); then
         case $channel in
-            stable) fail "尚无可安装的 Easy Deploy Go 稳定版（Linux $arch）。请在发布二进制和 SHA256SUMS 后重试。" ;;
-            beta) fail "尚无可用的 Easy Deploy Go beta 版（Linux $arch）。" ;;
+            stable) fail "尚无可安装的 Easy Deploy 稳定版（Linux $arch）。请在发布二进制和 SHA256SUMS 后重试。" ;;
+            beta) fail "尚无可用的 Easy Deploy beta 版（Linux $arch）。" ;;
             specific) fail "发布 $requested 缺少 Linux $arch 二进制或 SHA256SUMS，或尚未发布。" ;;
         esac
     fi
