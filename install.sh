@@ -224,25 +224,36 @@ port_available() {
 }
 
 choose_port() {
-    local requested
-    if port_available "$install_port"; then
-        printf '端口 %s 当前可用。\n' "$install_port"
-        confirm '更改监听端口？' || return 0
-    else
-        printf '端口 %s 已占用，请选择其他端口。\n' "$install_port"
-    fi
+    local requested config_count=$1 back can_keep
     while :; do
-        printf '请输入端口（1–65535，q 返回）：'
-        read -r requested </dev/tty || return 1
-        [[ $requested != [qQ] ]] || return 1
-        if [[ ! $requested =~ ^[1-9][0-9]{0,4}$ ]] || (( requested > 65535 )); then
-            printf '端口必须是 1 到 65535 之间的整数。\n'
-        elif port_available "$requested"; then
-            install_port=$requested
-            return 0
+        clear_screen
+        printf '用户配置项：%s\n' "$config_count"
+        can_keep=0
+        if port_available "$install_port"; then
+            can_keep=1
+            back='返回端口确认'
+            printf '端口 %s 当前可用。\n' "$install_port"
+            confirm '更改监听端口？' || return 0
         else
-            printf '端口 %s 已占用。\n' "$requested"
+            back='返回安装来源'
+            printf '端口 %s 已占用，请选择其他端口。\n' "$install_port"
         fi
+        while :; do
+            printf '请输入端口（1–65535，q %s）：' "$back"
+            read -r requested </dev/tty || return 1
+            if [[ $requested == [qQ] ]]; then
+                if (( ! can_keep )); then return 2; fi
+                break
+            fi
+            if [[ ! $requested =~ ^[1-9][0-9]{0,4}$ ]] || (( requested > 65535 )); then
+                printf '端口必须是 1 到 65535 之间的整数。\n'
+            elif port_available "$requested"; then
+                install_port=$requested
+                return 0
+            else
+                printf '端口 %s 已占用。\n' "$requested"
+            fi
+        done
     done
 }
 
@@ -554,34 +565,33 @@ select_local_file() {
     target=$candidate_version
 }
 
-prepare_remote_install() {
+download_install_candidate() {
     box '准备安装' "目标版本：$target" "程序路径：$binary"
-    confirm '下载 Easy Deploy？' || return 1
     fetch_remote
     check_candidate
 }
 
 install_service() {
     local choice summary install_port original_port count address write_config=0
-    clear_screen
-    printf '请选择安装来源：\n1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
-    read -r choice </dev/tty || return 0
-    case $choice in
-        ''|1) select_remote stable; prepare_remote_install || return 0 ;;
-        2) select_remote beta; prepare_remote_install || return 0 ;;
-        3) select_local_file || return 0 ;;
-        0) return 0 ;;
-        *) fail '无效选项。' ;;
-    esac
-    [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
     [[ ! -L $data_dir && ! -L $config_file ]] || fail '数据目录或配置文件是符号链接，请先核对。'
     if [[ -e $config_file && ! -f $config_file ]]; then fail '用户配置不是普通文件。'; fi
-    summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
-    read -r original_port count <<< "$summary"
-    install_port=$original_port
-    clear_screen
-    printf '用户配置项：%s\n' "$count"
-    choose_port || return 0
+    while :; do
+        clear_screen
+        printf '请选择安装来源：\n1. 最新正式版（默认）\n2. 最新 beta 版\n3. 本地文件\n0. 返回\n请选择：'
+        read -r choice </dev/tty || return 0
+        case $choice in
+            ''|1) select_remote stable; download_install_candidate ;;
+            2) select_remote beta; download_install_candidate ;;
+            3) select_local_file || return 0 ;;
+            0) return 0 ;;
+            *) fail '无效选项。' ;;
+        esac
+        [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
+        summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
+        read -r original_port count <<< "$summary"
+        install_port=$original_port
+        if choose_port "$count"; then break; elif [[ $? != 2 ]]; then return 0; fi
+    done
     box '确认安装' "目标版本：$target" "监听端口：$install_port" "程序路径：$binary"
     confirm '安装 Easy Deploy？' || return 0
     if [[ $install_port != "$original_port" || ! -e $config_file ]]; then
