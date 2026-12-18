@@ -552,23 +552,55 @@ wait_for_http() {
     return 1
 }
 
+docker_bridge_names() {
+    local ids
+    local -a networks
+    command -v docker >/dev/null && [[ -S /var/run/docker.sock ]] || return 1
+    ids=$(timeout 2s docker --host unix:///var/run/docker.sock network ls --filter driver=bridge --format '{{.ID}}' 2>/dev/null) || return 1
+    if [[ -z $ids ]]; then return 0; fi
+    mapfile -t networks <<< "$ids"
+    timeout 2s docker --host unix:///var/run/docker.sock network inspect \
+        --format '{{with index .Options "com.docker.network.bridge.name"}}{{.}}{{else if eq .Name "bridge"}}docker0{{else}}{{printf "br-%.12s" .Id}}{{end}}' \
+        "${networks[@]}" 2>/dev/null
+}
+
 show_running_result() {
-    local title=$1 loopback_url=$2 port address
+    local title=$1 loopback_url=$2 port address docker_bridges detect_default_names=0
     local -a rows=("当前版本：$target" "访问地址：$loopback_url")
+    if ! docker_bridges=$(docker_bridge_names); then
+        docker_bridges=''
+        detect_default_names=1
+    fi
     port=${loopback_url%/}
     port=${port##*:}
     while IFS= read -r address; do
         if [[ -n $address ]]; then rows+=("$address"); fi
-    done < <(ip -o addr show up | awk -v port="$port" '
+    done < <(awk -v port="$port" -v docker_bridges="$docker_bridges" -v fallback="$detect_default_names" '
+        BEGIN {
+            excluded["docker0"] = excluded["docker_gwbridge"] = 1
+            count = split(docker_bridges, names)
+            for (i = 1; i <= count; i++) excluded[names[i]] = 1
+        }
+        function docker_bridge(name) {
+            return (name in excluded) || (fallback && length(name) == 15 && name ~ /^br-[0-9a-f]+$/)
+        }
+        FILENAME == ARGV[1] {
+            iface = $2
+            sub(/:$/, "", iface)
+            sub(/@.*/, "", iface)
+            for (i = 3; i < NF; i++) if ($i == "master") master[iface] = $(i + 1)
+            next
+        }
         ($3 == "inet" || $3 == "inet6") && $2 != "lo" && $0 !~ / (tentative|dadfailed)( |$)/ {
             if ($3 == "inet6" && $0 ~ / scope link( |$)/) next
+            sub(/@.*/, "", $2)
+            if (docker_bridge($2) || docker_bridge(master[$2])) next
             sub(/\/.*/, "", $4)
             if (seen[$4]++) next
-            sub(/@.*/, "", $2)
             host = $3 == "inet6" ? "[" $4 "]" : $4
             printf "访问地址（%s）：http://%s:%s/\n", $2, host, port
         }
-    ')
+    ' <(ip -o link show) <(ip -o addr show up))
     box "$title" "${rows[@]}"
 }
 
