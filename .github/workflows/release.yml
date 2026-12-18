@@ -116,6 +116,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "$RELEASE_TAG" --json tagName >/dev/null 2>&1; then
+            exit 0
+          fi
           flags=(--verify-tag --title "Easy Deploy $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md")
           if [[ $RELEASE_TAG == *-beta.* ]]; then
             flags+=(--prerelease --latest=false)
@@ -124,3 +127,71 @@ jobs:
             backend/dist/easy-deploy_linux_amd64 \
             backend/dist/easy-deploy_linux_arm64 \
             backend/dist/SHA256SUMS
+      - name: 发布 Gitee Release
+        working-directory: backend/dist
+        env:
+          GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : "${GITEE_RELEASE_TOKEN:?请配置 GITEE_RELEASE_TOKEN}"
+          api=https://gitee.com/api/v5/repos/wifi504/easy-deploy/releases
+          mirror=https://gitee.com/wifi504/easy-deploy.git
+          files=(easy-deploy_linux_amd64 easy-deploy_linux_arm64 SHA256SUMS)
+          verification=$(mktemp -d)
+          mkdir "$verification/github" "$verification/gitee"
+          gh release download "$RELEASE_TAG" --dir "$verification/github" \
+            --pattern "${files[0]}" --pattern "${files[1]}" --pattern "${files[2]}"
+
+          # 始终复用 GitHub 已发布的文件，重跑时也使用原始制品。
+          cd "$verification/github"
+          sha256sum --check SHA256SUMS
+          expected=$(git -C "$GITHUB_WORKSPACE" rev-parse "$RELEASE_TAG^{commit}")
+          for attempt in {1..30}; do
+            if refs=$(timeout 10 git ls-remote "$mirror" "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}"); then
+              mirrored=$(awk -v ref="refs/tags/$RELEASE_TAG" '$2 == ref {tag=$1} $2 == ref "^{}" {commit=$1} END {print (commit ? commit : tag)}' <<< "$refs")
+              [[ $mirrored != "$expected" ]] || break
+            fi
+            if (( attempt == 30 )); then
+              printf 'Gitee 尚未同步标签 %s 到提交 %s\n' "$RELEASE_TAG" "$expected" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+          prerelease=false
+          if [[ $RELEASE_TAG == *-beta.* ]]; then prerelease=true; fi
+          status=$(curl --silent --show-error --max-time 30 --output "$verification/release.json" \
+            --write-out '%{http_code}' "$api/tags/$RELEASE_TAG")
+          case "$status" in
+            200) ;;
+            404)
+              jq -n --arg tag "$RELEASE_TAG" --arg commit "$expected" \
+                --rawfile notes "$RUNNER_TEMP/release-notes.md" --argjson prerelease "$prerelease" \
+                '{access_token: env.GITEE_RELEASE_TOKEN, tag_name: $tag, target_commitish: $commit,
+                  name: ("Easy Deploy " + $tag), body: $notes, prerelease: $prerelease}' |
+                curl --fail --silent --show-error --max-time 60 \
+                  --header 'Content-Type: application/json' --data-binary @- \
+                  --output "$verification/release.json" "$api"
+              ;;
+            *) printf '查询 Gitee Release 失败（HTTP %s）\n' "$status" >&2; exit 1 ;;
+          esac
+          release_id=$(jq -er --arg tag "$RELEASE_TAG" --argjson beta "$prerelease" \
+            'select(.tag_name == $tag and .prerelease == $beta) | .id' "$verification/release.json")
+          for file in "${files[@]}"; do
+            download="https://gitee.com/wifi504/easy-deploy/releases/download/$RELEASE_TAG/$file"
+            status=$(curl --silent --show-error --location --max-time 120 \
+              --output "$verification/gitee/$file" --write-out '%{http_code}' "$download")
+            case "$status" in
+              200) ;;
+              404)
+                curl --fail --silent --show-error --max-time 180 \
+                  --form-string "access_token=$GITEE_RELEASE_TOKEN" \
+                  --form "file=@$file" --output /dev/null "$api/$release_id/attach_files"
+                curl --fail --silent --show-error --location --max-time 120 \
+                  --retry 3 --retry-all-errors --output "$verification/gitee/$file" "$download"
+                ;;
+              *) printf '查询 Gitee 附件 %s 失败（HTTP %s）\n' "$file" "$status" >&2; exit 1 ;;
+            esac
+            cmp -- "$file" "$verification/gitee/$file"
+          done
+          (cd "$verification/gitee" && sha256sum --check SHA256SUMS)
