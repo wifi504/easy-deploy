@@ -1,10 +1,9 @@
-import { ref, watchEffect } from 'vue'
+import { defineStore } from 'pinia'
+import { onScopeDispose, ref, watchEffect } from 'vue'
 
 type Theme = 'system' | 'light' | 'dark'
 
 const storageKey = 'easy-deploy-theme'
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
-const systemDark = ref(systemTheme.matches)
 
 function readTheme(): Theme {
   try {
@@ -18,29 +17,37 @@ function readTheme(): Theme {
   return 'system'
 }
 
-export const theme = ref<Theme>(readTheme())
+export const useThemeStore = defineStore('theme', () => {
+  const theme = ref<Theme>(readTheme())
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+  const systemDark = ref(systemTheme.matches)
 
-export function setTheme(value: unknown) {
-  if (value !== 'system' && value !== 'light' && value !== 'dark')
-    return
-  theme.value = value
-  try {
-    localStorage.setItem(storageKey, value)
+  function setTheme(value: unknown) {
+    if (value !== 'system' && value !== 'light' && value !== 'dark')
+      return
+    theme.value = value
+    try {
+      localStorage.setItem(storageKey, value)
+    }
+    catch {
+      // 无法保存偏好时仍应用本次选择。
+    }
   }
-  catch {
-    // 无法保存偏好时仍应用本次选择。
+
+  function syncSystemTheme(event: MediaQueryListEvent) {
+    systemDark.value = event.matches
   }
-}
+  systemTheme.addEventListener('change', syncSystemTheme)
+  onScopeDispose(() => systemTheme.removeEventListener('change', syncSystemTheme))
 
-systemTheme.addEventListener('change', (event) => {
-  systemDark.value = event.matches
-})
+  watchEffect(() => {
+    const dark = theme.value === 'dark' || (theme.value === 'system' && systemDark.value)
+    if (dark)
+      document.body.setAttribute('arco-theme', 'dark')
+    else
+      document.body.removeAttribute('arco-theme')
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  })
 
-watchEffect(() => {
-  const dark = theme.value === 'dark' || (theme.value === 'system' && systemDark.value)
-  if (dark)
-    document.body.setAttribute('arco-theme', 'dark')
-  else
-    document.body.removeAttribute('arco-theme')
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  return { theme, setTheme }
 })

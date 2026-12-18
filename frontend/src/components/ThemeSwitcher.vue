@@ -1,5 +1,5 @@
 <template>
-  <a-dropdown trigger="click" position="br" @select="setTheme">
+  <a-dropdown trigger="click" :position="position" @select="setTheme">
     <a-button type="text" aria-label="切换主题" :title="`主题：${labels[theme]}`">
       <template #icon>
         <component :is="icons[theme]" />
@@ -19,8 +19,14 @@
 
 <script setup lang="ts">
 import { IconCheck, IconComputer, IconMoon, IconSun } from '@arco-design/web-vue/es/icon'
-import { setTheme, theme } from '@/stores/theme'
+import { storeToRefs } from 'pinia'
+import { useThemeStore } from '@/stores/theme'
 
+withDefaults(defineProps<{ position?: 'br' | 'tl' }>(), { position: 'br' })
+
+const store = useThemeStore()
+const { theme } = storeToRefs(store)
+const { setTheme } = store
 const labels = { system: '跟随系统', light: '浅色', dark: '深色' }
 const icons = { system: IconComputer, light: IconSun, dark: IconMoon }
 </script>
