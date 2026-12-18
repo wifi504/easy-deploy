@@ -8,20 +8,16 @@
 
 ## 技术栈与目录
 
-- 后端放在 `backend/`，使用 Go 和 SQLite。前端放在 `frontend/`，使用 Vue 3 和 Arco Design Vue。
+- 前后端专属约定见 [前端](frontend.md) 和 [后端](backend.md)。
 - 前后端分开开发和构建。交付时由 Go 通过 `go:embed` 嵌入前端 `dist`，生成 Linux 可执行文件。
 - 项目只支持 Linux。从 Windows 开发时，使用项目提供的本地 Linux 虚拟机运行后端、联调和验证 Linux 行为。
-- Easy Deploy 的所有运行时数据（包括 SQLite 数据库及其附属文件）统一存放在运行用户的 `~/.easy-deploy/` 目录及其子目录中。
 
 ## 开发约定
 
 - 代码和配置文件中的注释使用中文。
-- Go 代码使用 `gofmt` 的默认格式，缩进使用 Tab。
-- 后端统一使用 `github.com/wifi504/logo`，在 `backend/internal/logging` 集中注册日志域和模块，并接管 Gin 输出。访问日志记录方法、路径、状态码和耗时，省略查询参数。
-- 后端在带注释的默认 YAML 中维护全部配置项和默认值，启动时创建空白的 `~/.easy-deploy/config.yaml`（若缺失），并用用户配置覆盖默认值。
-- `GET /healthz` 是安装向导和服务管理的就绪检查。新增或变更任何影响服务整体可用的必要依赖时同步更新检查，每次请求验证当前状态，全部就绪返回 `204`，否则返回 `503`。
 - 按当前任务逐步推进。
 - 改动先保留在工作区。只有收到明确要求时才暂存、提交或推送。
+- 本地提交前，按改动范围在本地完整跑通 [CI Check](../../.github/workflows/ci.yml) 中对应的前端或后端检查。两边都改动时，两套检查都要通过后再提交。
 
 ## Commit 规范
 

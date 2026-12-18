@@ -64,6 +64,9 @@ jobs:
       - name: 检查前端代码
         if: hashFiles('frontend/package.json') != ''
         run: pnpm run lint
+      - name: 构建前端并生成组件声明
+        if: hashFiles('frontend/package.json') != ''
+        run: pnpm run build
       - name: 检查前端类型
         if: hashFiles('frontend/package.json') != ''
         run: pnpm run typecheck

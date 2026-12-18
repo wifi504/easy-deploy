@@ -1,0 +1,9 @@
+# 前端规则
+
+- 前端放在 `frontend/`，使用 Vue 3、TypeScript、Vite、Arco Design Vue、Tailwind CSS 和 pnpm。
+- `src/views/` 放页面，`src/layouts/` 放共用布局，`src/components/` 放可复用组件。按内容需要新增 `assets/`、`data/`、`router/`、`stores/` 和 `utils/`。
+- 源码内部导入统一使用 `@/` 指向 `src/`。路由表放在 `src/router/routes.ts`，路由实例在 `src/router/index.ts` 创建。
+- 优先复用 Arco 组件和主题变量，布局、间距和响应式用 Tailwind 工具类。主题映射集中在 `src/styles.css`，页面中避免手写样式。
+- 模板中的共用布局和组件由 `unplugin-vue-components` 自动导入，Arco 的 `a-` 组件及其样式由 `ArcoResolver` 按需导入。脚本中使用的 Arco API 显式导入。生成的 `src/components.d.ts` 由 Git 忽略，干净检出时先构建再检查类型。
+- 开发 Arco 页面或组件时使用 [官方 Arco Design Vue Skill](../skills/arco-design-vue/SKILL.md)，按需查阅对应组件的参考文档。引入方式按本项目的自动导入约定执行。
+- 用 `pnpm lint` 检查 Antfu 代码风格，`pnpm lint:fix` 自动整理，`pnpm typecheck` 检查类型，`pnpm build` 生成产物。

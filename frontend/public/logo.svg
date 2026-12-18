@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="deploy" x1="8" y1="32" x2="56" y2="32" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#165dff"/>
+      <stop offset="1" stop-color="#007eae"/>
+    </linearGradient>
+  </defs>
+  <path
+    d="M32 32c-4.6-5.8-8.2-10-14-10a10 10 0 0 0 0 20c5.8 0 9.4-4.2 14-10 4.9-6.3 8.7-11.5 14.5-11.5a11.5 11.5 0 0 1 0 23C40.7 43.5 36.9 38.3 32 32Z"
+    fill="none" stroke="url(#deploy)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"
+  />
+</svg>

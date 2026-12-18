@@ -2,6 +2,7 @@
 node_modules/
 .pnpm-store/
 /frontend/dist/
+/frontend/src/components.d.ts
 /frontend/coverage/
 /frontend/.vite/
 *.tsbuildinfo

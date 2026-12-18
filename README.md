@@ -1,4 +1,4 @@
-# Easy Deploy
+# <img src="frontend/public/logo.svg" width="32" height="32" alt=""> Easy Deploy
 
 Easy Deploy 是面向软件工程师的 Linux 部署管理工具，由目标服务器主动拉取制品并执行部署。
 
