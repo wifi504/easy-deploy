@@ -3,7 +3,7 @@
     <a-card class="box-border w-full min-w-0" :class="setup ? 'max-w-md' : 'max-w-sm'">
       <h1 class="m-0 mb-5 flex items-center justify-center gap-2 text-lg font-semibold sm:text-xl">
         <img :src="logoUrl" alt="" width="32" height="32" class="shrink-0">
-        <span class="min-w-0 text-center">Easy Deploy {{ setup ? '创建首位用户' : '登录' }}</span>
+        <span class="min-w-0 text-center">Easy Deploy {{ setup ? '创建首位管理员' : '登录' }}</span>
       </h1>
       <p v-if="setup" class="m-0 mb-5 text-sm text-[var(--color-text-2)]">
         创建账号后即可登录管理后台。
@@ -14,6 +14,9 @@
         </a-form-item>
         <a-form-item field="password" label="密码" :rules="[{ required: true, message: '请输入密码' }]">
           <a-input-password v-model="form.password" :autocomplete="setup ? 'new-password' : 'current-password'" :placeholder="setup ? '至少 12 个字符，最多 72 字节' : undefined" />
+        </a-form-item>
+        <a-form-item v-if="setup" field="code" label="管理员初始化码" :rules="[{ required: true, message: '请输入安装向导显示的初始化码' }]">
+          <a-input-password v-model="form.code" autocomplete="one-time-code" />
         </a-form-item>
         <a-form-item v-if="setup" field="confirmation" label="确认密码" :rules="[{ required: true, message: '请再次输入密码' }]">
           <a-input-password v-model="form.confirmation" autocomplete="new-password" />
@@ -37,7 +40,12 @@ import { auth, AuthResponseError } from '@/utils/auth'
 const props = defineProps<{ setup: boolean }>()
 const emit = defineEmits<{ loggedIn: [user: User], initialized: [] }>()
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
-const form = reactive({ username: '', password: '', confirmation: '' })
+const form = reactive({
+  username: '',
+  password: '',
+  confirmation: '',
+  code: '',
+})
 const busy = ref(false)
 const error = ref('')
 
@@ -53,6 +61,9 @@ async function submit() {
   const credentials = {
     username: form.username.trim(),
     password: form.password,
+    code: props.setup
+      ? form.code.trim()
+      : undefined,
   }
   try {
     if (props.setup) {

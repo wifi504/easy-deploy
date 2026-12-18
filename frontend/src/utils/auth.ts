@@ -4,6 +4,7 @@ export interface User {
 }
 
 interface Credentials {
+  code?: string
   username: string
   password: string
 }

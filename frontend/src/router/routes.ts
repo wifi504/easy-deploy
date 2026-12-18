@@ -11,6 +11,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/DashboardView.vue'),
   },
   {
+    path: '/ssh',
+    name: 'ssh',
+    component: () => import('@/views/SSHView.vue'),
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: { name: 'dashboard' },
   },
