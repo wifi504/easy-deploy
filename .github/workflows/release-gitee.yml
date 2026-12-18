@@ -46,6 +46,10 @@ jobs:
           [[ $RELEASE_TAG =~ $VERSION_TAG_PATTERN ]]
           gh release view "$RELEASE_TAG" --json body,isDraft |
             jq -er 'select(.isDraft == false) | .body' > "$RUNNER_TEMP/release-notes.md"
+      - name: 安装上传进度依赖
+        run: |
+          python3 -m venv "$RUNNER_TEMP/gitee-upload"
+          "$RUNNER_TEMP/gitee-upload/bin/pip" install --only-binary=:all: pycurl==7.45.7
       - name: 发布 Gitee Release
         env:
           GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
@@ -116,12 +120,8 @@ jobs:
               if [[ $status == 404 ]]; then
                 printf '上传 Gitee 附件 %s（%s 字节，第 %s 次）\n' "$file" "$(wc -c < "$file")" "$attempt"
                 # 即使上传超时，也先回读检查，避免重复上传已落盘的附件。
-                if curl --fail --silent --show-error --http1.1 --header 'Expect:' \
-                  --connect-timeout 15 --max-time "$upload_timeout" \
-                  --form-string "access_token=$GITEE_RELEASE_TOKEN" \
-                  --form "file=@$file" --output /dev/null \
-                  --write-out "$file HTTP %{http_code}, uploaded=%{size_upload}, speed=%{speed_upload}, first_byte=%{time_starttransfer}s, total=%{time_total}s\n" \
-                  "$api/$release_id/attach_files"; then
+                if "$RUNNER_TEMP/gitee-upload/bin/python" "$GITHUB_WORKSPACE/.github/scripts/upload-gitee-asset.py" \
+                  "$api/$release_id/attach_files" "$file" "$upload_timeout" "$attempt"; then
                   if curl --fail --silent --show-error --location --max-time 120 \
                     --retry 3 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
                     --output "$verification/gitee/$file" "$download" &&
