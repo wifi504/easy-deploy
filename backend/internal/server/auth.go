@@ -18,6 +18,7 @@ const sessionCookie = "easy_deploy_session"
 var validUsername = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
 type credentials struct {
+	Code     string `json:"code"`
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
@@ -56,14 +57,15 @@ func registerAuth(api *gin.RouterGroup, store *auth.Store) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "用户名须为 3–32 位字母、数字、点、下划线或短横线，密码至少 12 个字符"})
 			return
 		}
-		user, err := store.Setup(c.Request.Context(), input.Username, input.Password)
-		switch {
+		switch err := store.Setup(c.Request.Context(), input.Code, input.Username, input.Password); {
 		case errors.Is(err, auth.ErrInitialized):
-			c.JSON(http.StatusConflict, gin.H{"error": "首位用户已创建，请登录"})
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		case errors.Is(err, auth.ErrActivation):
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		case err != nil:
 			authError(c, err)
 		default:
-			logging.AppAuth.Info("创建首位用户，用户 ID %d", user.ID)
+			logging.AppAuth.Info("通过安装初始化码创建首位管理员")
 			c.Status(http.StatusCreated)
 		}
 	})
@@ -96,6 +98,14 @@ func registerAuth(api *gin.RouterGroup, store *auth.Store) {
 	})
 }
 
+func sessionUser(c *gin.Context, store *auth.Store) (*auth.User, error) {
+	token, err := c.Cookie(sessionCookie)
+	if err != nil {
+		return nil, nil
+	}
+	return store.CurrentUser(c.Request.Context(), token)
+}
+
 func readCredentials(c *gin.Context) (credentials, bool) {
 	var input credentials
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
@@ -110,7 +120,7 @@ func readCredentials(c *gin.Context) (credentials, bool) {
 func writeSessionCookie(c *gin.Context, token string, maxAge int) {
 	http.SetCookie(c.Writer, &http.Cookie{
 		Name: sessionCookie, Value: token, MaxAge: maxAge, Path: "/api/v1",
-		HttpOnly: true, Secure: c.Request.TLS != nil, SameSite: http.SameSiteStrictMode,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
 	})
 }
 

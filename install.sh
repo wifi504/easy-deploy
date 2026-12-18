@@ -538,7 +538,7 @@ check_candidate() {
     candidate_version=$(read_version "$work_dir/candidate") || fail '无法从二进制读取构建版本。'
 }
 
-wait_for_http() {
+wait_for_https() {
     local pid ports port host status address deadline=$((SECONDS + 25))
     while (( SECONDS < deadline )); do
         pid=$(systemctl show -p MainPID --value "$service") || return 1
@@ -548,8 +548,9 @@ wait_for_http() {
                 [[ $port =~ ^[0-9]+$ ]] || continue
                 for host in 127.0.0.1 '[::1]'; do
                     (( SECONDS < deadline )) || return 1
-                    address="http://$host:$port"
-                    status=$(curl -g -s --noproxy '*' --max-time 1 -o /dev/null -w '%{http_code}' "$address/healthz") || continue
+                    address="https://$host:$port"
+                    # 仅在本机探测当前服务 PID 的监听端口，不在这里验证对外使用的证书名称。
+                    status=$(curl -g -ks --noproxy '*' --max-time 1 -o /dev/null -w '%{http_code}' "$address/healthz") || continue
                     if [[ $status == 204 && $(systemctl show -p MainPID --value "$service") == "$pid" ]] &&
                         systemctl is-active --quiet "$service"; then
                         printf '%s/\n' "$address"
@@ -563,56 +564,8 @@ wait_for_http() {
     return 1
 }
 
-docker_bridge_names() {
-    local ids
-    local -a networks
-    command -v docker >/dev/null && [[ -S /var/run/docker.sock ]] || return 1
-    ids=$(timeout 2s docker --host unix:///var/run/docker.sock network ls --filter driver=bridge --format '{{.ID}}' 2>/dev/null) || return 1
-    if [[ -z $ids ]]; then return 0; fi
-    mapfile -t networks <<< "$ids"
-    timeout 2s docker --host unix:///var/run/docker.sock network inspect \
-        --format '{{with index .Options "com.docker.network.bridge.name"}}{{.}}{{else if eq .Name "bridge"}}docker0{{else}}{{printf "br-%.12s" .Id}}{{end}}' \
-        "${networks[@]}" 2>/dev/null
-}
-
 show_running_result() {
-    local title=$1 loopback_url=$2 port address docker_bridges detect_default_names=0
-    local -a rows=("当前版本：$target" "访问地址：$loopback_url")
-    if ! docker_bridges=$(docker_bridge_names); then
-        docker_bridges=''
-        detect_default_names=1
-    fi
-    port=${loopback_url%/}
-    port=${port##*:}
-    while IFS= read -r address; do
-        if [[ -n $address ]]; then rows+=("$address"); fi
-    done < <(awk -v port="$port" -v docker_bridges="$docker_bridges" -v fallback="$detect_default_names" '
-        BEGIN {
-            excluded["docker0"] = excluded["docker_gwbridge"] = 1
-            count = split(docker_bridges, names)
-            for (i = 1; i <= count; i++) excluded[names[i]] = 1
-        }
-        function docker_bridge(name) {
-            return (name in excluded) || (fallback && length(name) == 15 && name ~ /^br-[0-9a-f]+$/)
-        }
-        FILENAME == ARGV[1] {
-            iface = $2
-            sub(/:$/, "", iface)
-            sub(/@.*/, "", iface)
-            for (i = 3; i < NF; i++) if ($i == "master") master[iface] = $(i + 1)
-            next
-        }
-        ($3 == "inet" || $3 == "inet6") && $2 != "lo" && $0 !~ / (tentative|dadfailed)( |$)/ {
-            if ($3 == "inet6" && $0 ~ / scope link( |$)/) next
-            sub(/@.*/, "", $2)
-            if (docker_bridge($2) || docker_bridge(master[$2])) next
-            sub(/\/.*/, "", $4)
-            if (seen[$4]++) next
-            host = $3 == "inet6" ? "[" $4 "]" : $4
-            printf "访问地址（%s）：http://%s:%s/\n", $2, host, port
-        }
-    ' <(ip -o link show) <(ip -o addr show up))
-    box "$title" "${rows[@]}"
+    box "$1" "当前版本：$target" '请使用证书上配置的 HTTPS 地址访问面板。'
 }
 
 replace_binary() {
@@ -643,7 +596,7 @@ download_remote_candidate() {
 }
 
 install_service() {
-    local choice summary install_port original_port count address write_config=0
+    local choice summary install_port original_port count address write_config=0 management_ip='' admin_details=''
     [[ ! -L $data_dir && ! -L $config_file ]] || fail '数据目录或配置文件是符号链接，请先核对。'
     if [[ -e $config_file && ! -f $config_file ]]; then fail '用户配置不是普通文件。'; fi
     while :; do
@@ -658,6 +611,8 @@ install_service() {
             *) fail '无效选项。' ;;
         esac
         [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
+        HOME=/root timeout 5s "$work_dir/candidate" inspect-config --https-install 9>&- ||
+            fail '此制品不支持强制 HTTPS 初始化，请选择当前版本。'
         summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
         read -r original_port count <<< "$summary"
         install_port=$original_port
@@ -665,6 +620,9 @@ install_service() {
     done
     box '确认安装' "目标版本：$target" "监听端口：$install_port" "程序路径：$binary"
     confirm '安装 Easy Deploy？' || return 0
+    printf '请输入浏览器访问面板时使用的服务器 IP（公网 NAT 时填公网 IP）：'
+    read -r management_ip </dev/tty || return 0
+    [[ -n $management_ip ]] || return 0
     if [[ $install_port != "$original_port" || ! -e $config_file ]]; then
         HOME=/root timeout 5s "$work_dir/candidate" render-config-port "$install_port" \
             > "$work_dir/config.yaml" 9>&- || fail '无法生成用户配置。'
@@ -698,9 +656,13 @@ EOF
     staged=$(mktemp "${unit%/*}/.easy-deploy.XXXXXX") || fail '无法创建 systemd unit 临时文件。'
     install -m 0644 -- "$work_dir/service" "$staged" && mv -fT -- "$staged" "$unit" || fail '无法写入 systemd unit。'
     staged=
-    systemctl daemon-reload && systemctl enable --now "$service" && address=$(wait_for_http) || fail '安装未通过服务就绪检查。'
+    admin_details=$(HOME=/root timeout 60s "$binary" prepare-install "$management_ip" 9>&-) || fail '无法生成 HTTPS 证书和初始化码。'
+    systemctl daemon-reload && systemctl enable --now "$service" && address=$(wait_for_https) || fail '安装未通过服务就绪检查。'
     finish_transaction || fail '无法完成安装事务。'
-    show_running_result '安装完成' "$address"
+    show_running_result '安装完成'
+    if [[ -n $admin_details ]]; then
+        printf '%s\n%s\n' "$admin_details" '请在浏览器核对证书的 SHA-256 指纹并完成信任设置，再输入初始化码。'
+    fi
 }
 
 number_less() {
@@ -769,9 +731,9 @@ update_service() {
     begin_transaction "$state" || fail '无法备份当前程序或记录更新事务。'
     replace_binary "$work_dir/candidate" || fail '无法替换程序。'
     if [[ $state == update-active ]]; then
-        systemctl restart "$service" && address=$(wait_for_http) || fail '新版未通过服务就绪检查。'
+        systemctl restart "$service" && address=$(wait_for_https) || fail '新版未通过服务就绪检查。'
         finish_transaction || fail '无法完成更新事务。'
-        show_running_result '更新完成' "$address"
+        show_running_result '更新完成'
     else
         finish_transaction || fail '无法完成更新事务。'
         box '更新完成' "当前版本：$target" '服务保持停止，启动后才会检查 HTTP 就绪状态。'

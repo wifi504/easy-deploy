@@ -9,19 +9,21 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/auth"
 )
 
-func TestFirstUserAndSession(t *testing.T) {
+func TestHostAdminNeedsTLSAndUsesCodeOnce(t *testing.T) {
 	store, err := auth.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	router := NewRouter(store)
-	call := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
+	code, err := store.IssueAdminCode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(store, nil)
+	payload := `{"username":"local-admin","password":"local-only-test-password","code":"` + code + `"}`
+	call := func(address, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, address, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", "http://localhost:5201")
-		req.Host = "localhost:5201"
 		if cookie != nil {
 			req.AddCookie(cookie)
 		}
@@ -29,28 +31,53 @@ func TestFirstUserAndSession(t *testing.T) {
 		router.ServeHTTP(res, req)
 		return res
 	}
-	expect := func(res *httptest.ResponseRecorder, code int, body string) {
-		t.Helper()
-		if res.Code != code || !strings.Contains(res.Body.String(), body) {
-			t.Fatalf("响应 = %d %q，期望 %d，包含 %q", res.Code, res.Body.String(), code, body)
-		}
+	if res := call("http://example.test/api/v1/auth/setup", payload, nil); res.Code != http.StatusUpgradeRequired {
+		t.Fatalf("明文初始化返回 %d", res.Code)
+	}
+	if res := call("https://example.test/api/v1/auth/setup", payload, nil); res.Code != http.StatusCreated {
+		t.Fatalf("初始化返回 %d：%s", res.Code, res.Body)
+	}
+	if res := call("https://example.test/api/v1/auth/setup", payload, nil); res.Code != http.StatusForbidden {
+		t.Fatalf("重复初始化返回 %d", res.Code)
+	}
+	if _, err := store.IssueAdminCode(t.Context()); err != auth.ErrInitialized {
+		t.Fatalf("已有管理员时重新签发初始化码：%v", err)
+	}
+	login := call("https://example.test/api/v1/auth/login", payload, nil)
+	if login.Code != http.StatusOK {
+		t.Fatalf("登录返回 %d：%s", login.Code, login.Body)
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].Secure {
+		t.Fatal("管理会话必须通过安全 Cookie 传输")
+	}
+	req := httptest.NewRequest(http.MethodGet, "https://example.test/api/v1/ssh/status", nil)
+	req.AddCookie(cookies[0])
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"ssh":`) {
+		t.Fatalf("管理员状态返回 %d：%s", res.Code, res.Body)
+	}
+	policyURL := "https://example.test/api/v1/ssh/policy/rollback"
+	if res := call(policyURL, `{}`, nil); res.Code != http.StatusUnauthorized {
+		t.Fatalf("匿名 SSH 操作返回 %d", res.Code)
+	}
+	if res := call(policyURL, `{}`, cookies[0]); res.Code != http.StatusServiceUnavailable {
+		t.Fatalf("已授权操作应直接执行至服务检查，实际返回 %d", res.Code)
+	}
+	if res := call("https://example.test/api/v1/ssh/users/root/delete", `{"nameConfirmation":"root","uid":0,"home":"/root"}`, cookies[0]); res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("管理员也不能删除 root，实际返回 %d", res.Code)
+	}
+	if res := call("https://example.test/api/v1/ssh/users/root/sudo", `{"uid":0,"enabled":false}`, cookies[0]); res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("管理员也不能关闭 root 的 sudo，实际返回 %d", res.Code)
+	}
+	if res := call("https://example.test/api/v1/auth/logout", "", cookies[0]); res.Code != http.StatusNoContent {
+		t.Fatalf("退出返回 %d", res.Code)
+	}
+	afterLogout := httptest.NewRecorder()
+	router.ServeHTTP(afterLogout, req)
+	if afterLogout.Code != http.StatusUnauthorized {
+		t.Fatalf("已退出会话仍能访问 SSH 管理：%d", afterLogout.Code)
 	}
 
-	const base = "/api/v1/auth/"
-	const credentials = `{"username":"test-admin","password":"test-password-for-setup"}`
-	expect(call(http.MethodGet, "/healthz", "", nil), 204, "")
-	expect(call(http.MethodGet, base+"status", "", nil), 200, `"setupRequired":true`)
-	expect(call(http.MethodPost, base+"setup", credentials, nil), 201, "")
-	expect(call(http.MethodPost, base+"setup", credentials, nil), 409, "")
-	expect(call(http.MethodGet, base+"status", "", nil), 200, `"setupRequired":false,"user":null`)
-	expect(call(http.MethodPost, base+"login", `{"username":"test-admin","password":"wrong"}`, nil), 401, "")
-	login := call(http.MethodPost, base+"login", credentials, nil)
-	expect(login, 200, `"username":"test-admin"`)
-	cookies := login.Result().Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatal("登录会话 Cookie 缺失或属性不正确")
-	}
-	expect(call(http.MethodGet, base+"status", "", cookies[0]), 200, `"username":"test-admin"`)
-	expect(call(http.MethodPost, base+"logout", "", cookies[0]), 204, "")
-	expect(call(http.MethodGet, base+"status", "", cookies[0]), 200, `"user":null`)
 }

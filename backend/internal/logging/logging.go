@@ -20,6 +20,7 @@ var (
 	AppConfig = app.RegisterModule("config")
 	AppServer = app.RegisterModule("server")
 	AppAuth   = app.RegisterModule("auth")
+	AppSSH    = app.RegisterModule("ssh")
 	GinEngine = web.RegisterModule("engine")
 	GinAccess = web.RegisterModule("access")
 )

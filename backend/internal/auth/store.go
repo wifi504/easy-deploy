@@ -69,6 +69,18 @@ func Open(dataDir string) (*Store, error) {
 			-- 会话过期时间，单位为 Unix 秒。
 			expires_at INTEGER NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS host_admins (
+			-- 已由主机管理员授权的面板用户。
+			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
+		);
+		CREATE TABLE IF NOT EXISTS admin_activation (
+			-- 只保留最近一次发行的初始化码。
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			-- 初始化码摘要。
+			code_hash BLOB NOT NULL,
+			-- 有效期截止时间，单位为 Unix 秒。
+			expires_at INTEGER NOT NULL
+		);
 	`)
 	if err != nil {
 		db.Close()
@@ -88,31 +100,6 @@ func (s *Store) NeedsSetup(ctx context.Context) (bool, error) {
 	var empty bool
 	err := s.db.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM users)`).Scan(&empty)
 	return empty, err
-}
-
-func (s *Store) Setup(ctx context.Context, username, password string) (User, error) {
-	empty, err := s.NeedsSetup(ctx)
-	if err != nil {
-		return User{}, err
-	}
-	if !empty {
-		return User{}, ErrInitialized
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return User{}, err
-	}
-	// 单条写语句保证并发初始化时只有一次插入成功。
-	user := User{Username: username}
-	err = s.db.QueryRowContext(ctx, `
-		INSERT INTO users (username, password_hash)
-		SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)
-		RETURNING id
-	`, username, string(hash)).Scan(&user.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, ErrInitialized
-	}
-	return user, err
 }
 
 func (s *Store) Login(ctx context.Context, username, password string) (User, string, error) {
