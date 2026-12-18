@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { Agent } from 'node:https'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import tailwindcss from '@tailwindcss/vite'
@@ -9,10 +10,11 @@ import { defineConfig } from 'vite'
 
 const envFile = new URL('./.env.local', import.meta.url)
 
-function devProxyTarget() {
-  const value = existsSync(envFile)
-    ? parseEnv(readFileSync(envFile, 'utf8')).EASY_DEPLOY_DEV_API_TARGET
+function devProxyOptions() {
+  const env = existsSync(envFile)
+    ? parseEnv(readFileSync(envFile, 'utf8'))
     : undefined
+  const value = env?.EASY_DEPLOY_DEV_API_TARGET
   if (!value) {
     console.warn('frontend/.env.local 未设置 EASY_DEPLOY_DEV_API_TARGET，开发环境的 API 代理未启用。')
     return undefined
@@ -21,25 +23,35 @@ function devProxyTarget() {
   const target = URL.canParse(value)
     ? new URL(value)
     : undefined
-  if (!target || !['http:', 'https:'].includes(target.protocol)
+  if (!target || target.protocol !== 'https:'
     || target.username || target.password || target.pathname !== '/' || target.search || target.hash) {
-    throw new Error('EASY_DEPLOY_DEV_API_TARGET 必须是 HTTP(S) 服务地址，可带端口，不带路径或凭据。')
+    throw new Error('EASY_DEPLOY_DEV_API_TARGET 必须是 HTTPS 服务地址，可带端口，不带路径或凭据。')
   }
-  return target.origin
+  const skipTLSVerify = env?.EASY_DEPLOY_DEV_SKIP_TLS_VERIFY === 'true'
+  const caFile = env?.EASY_DEPLOY_DEV_API_CA_FILE
+  return {
+    target: target.origin,
+    secure: !skipTLSVerify,
+    agent: !skipTLSVerify && caFile
+      ? new Agent({
+          ca: readFileSync(caFile),
+        })
+      : undefined,
+  }
 }
 
 export default defineConfig(({ command, isPreview }) => {
-  const target = command === 'serve' && !isPreview
-    ? devProxyTarget()
+  const proxy = command === 'serve' && !isPreview
+    ? devProxyOptions()
     : undefined
   return {
     server: {
       host: 'localhost',
       port: 5201,
       strictPort: true,
-      proxy: target
+      proxy: proxy
         ? {
-            '^/api/v1(?:/|\\?|$)': { target },
+            '^/api/v1(?:/|\\?|$)': proxy,
           }
         : undefined,
     },
