@@ -4,21 +4,21 @@ Easy Deploy 是面向软件工程师的 Linux 部署管理工具，由目标服�
 
 ## 安装向导
 
-在使用 systemd 的 Linux 服务器（amd64 或 arm64）上，以 root 身份运行：
+在使用 systemd 的 Linux 服务器（amd64 或 arm64）上，通过 `sudo` 以 root 身份运行：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
+sudo -H bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
 ```
 
 <details>
 <summary>GitHub 访问不稳定？查看第三方加速入口</summary>
 
 ```bash
-EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.com bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
+sudo -H bash -c 'EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.com bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
 ```
 
 ```bash
-EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.org bash <(curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
+sudo -H bash -c 'EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.org bash <(curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
 ```
 
 这两个域名属于同一个第三方服务。`EASY_DEPLOY_GITHUB_PROXY` 只对本次运行生效，向导会用这个前缀查询版本、下载二进制和校验文件。向导以 root 运行，请只使用你信任的入口。
