@@ -26,7 +26,7 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 150
     env:
       RELEASE_TAG: ${{ inputs.release_tag || github.event.workflow_run.head_branch }}
       EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -100,19 +100,19 @@ jobs:
           esac
           release_id=$(jq -er --arg tag "$RELEASE_TAG" --argjson beta "$prerelease" \
             'select(.tag_name == $tag and .prerelease == $beta) | .id' "$verification/release.json")
-          failed=()
-          for file in "${files[@]}"; do
+          publish_file() {
+            local file=$1 upload_timeout=$2
+            local download status attempt
             download="https://gitee.com/wifi504/easy-deploy/releases/download/$RELEASE_TAG/$file"
-            upload_timeout=2700
-            if [[ $file == SHA256SUMS ]]; then upload_timeout=120; fi
-            verified=false
-            for attempt in 1 2; do
+            # 第三轮只回读，以处理第二次上传超时但附件已落盘的情况。
+            for attempt in 1 2 3; do
               status=$(curl --silent --show-error --location --max-time 120 \
                 --output "$verification/gitee/$file" --write-out '%{http_code}' "$download") || status=000
               if [[ $status == 200 ]]; then
-                if cmp -- "$file" "$verification/gitee/$file"; then verified=true; fi
-                break
+                cmp -- "$file" "$verification/gitee/$file"
+                return $?
               fi
+              if (( attempt == 3 )); then break; fi
               if [[ $status == 404 ]]; then
                 printf '上传 Gitee 附件 %s（%s 字节，第 %s 次）\n' "$file" "$(wc -c < "$file")" "$attempt"
                 # 即使上传超时，也先回读检查，避免重复上传已落盘的附件。
@@ -120,25 +120,34 @@ jobs:
                   --connect-timeout 15 --max-time "$upload_timeout" \
                   --form-string "access_token=$GITEE_RELEASE_TOKEN" \
                   --form "file=@$file" --output /dev/null \
-                  --write-out 'HTTP %{http_code}, uploaded=%{size_upload}, speed=%{speed_upload}, first_byte=%{time_starttransfer}s, total=%{time_total}s\n' \
+                  --write-out "$file HTTP %{http_code}, uploaded=%{size_upload}, speed=%{speed_upload}, first_byte=%{time_starttransfer}s, total=%{time_total}s\n" \
                   "$api/$release_id/attach_files"; then
                   if curl --fail --silent --show-error --location --max-time 120 \
                     --retry 3 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
                     --output "$verification/gitee/$file" "$download" &&
                     cmp -- "$file" "$verification/gitee/$file"; then
-                    verified=true
+                    return 0
                   fi
-                  break
                 fi
               else
                 printf '查询 Gitee 附件 %s 失败（HTTP %s）\n' "$file" "$status" >&2
               fi
-              if (( attempt == 1 )); then sleep 5; fi
+              sleep 5
             done
-            if [[ $verified != true ]]; then failed+=("$file"); fi
+            printf 'Gitee 附件未通过回读校验：%s\n' "$file" >&2
+            return 1
+          }
+
+          # 两个架构各用一条连接，全部通过校验后再发布校验文件。
+          pids=()
+          for file in easy-deploy_linux_amd64 easy-deploy_linux_arm64; do
+            publish_file "$file" 3600 &
+            pids+=("$!")
           done
-          if (( ${#failed[@]} )); then
-            printf 'Gitee 附件未通过回读校验：%s\n' "${failed[*]}" >&2
-            exit 1
-          fi
+          failed=false
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=true
+          done
+          [[ $failed == false ]]
+          publish_file SHA256SUMS 120
           (cd "$verification/gitee" && sha256sum --check SHA256SUMS)
