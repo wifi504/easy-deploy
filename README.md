@@ -27,6 +27,17 @@ EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.org bash <(curl -fsSL https://gh-proxy
 
 首次安装可选最新正式版（默认）、最新 beta 版或服务器上的本地二进制文件。向导会检查监听端口（默认 5200），可在启动前更改。程序路径固定为 `/usr/local/bin/easy-deploy`。再次运行可更新或卸载，更新还可指定版本，卸载默认保留 `/root/.easy-deploy/`。
 
+## 本地开发
+
+1. 在开发机可访问的 Linux 机器上，通过安装向导的「本地文件」安装或更新本地构建的后端。仅联调 API 时，可以使用未嵌入前端的二进制。
+2. 将 `frontend/.env.example` 复制为 `frontend/.env.local`，将 `EASY_DEPLOY_DEV_API_TARGET` 填为 Linux 后端的 HTTP(S) 地址，例如 `http://<Linux 地址>:5200`。Vite 的代理目标只从这个文件读取，`.env.local` 由 Git 忽略，改动后重启 Vite。
+3. 从仓库根目录启动前端，然后打开 [http://localhost:5201](http://localhost:5201)。开发时 Vite 将同源的 `/api/v1` 请求原样转发到 Linux 后端。
+
+```bash
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend dev
+```
+
 ## 构建与发布
 
 在 Linux 开发环境的仓库根目录运行，使用 `backend/go.mod` 指定的 Go 版本。
