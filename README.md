@@ -10,6 +10,18 @@ Easy Deploy 是面向软件工程师的 Linux 部署管理工具，由目标服�
 bash <(curl -fsSL https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
 ```
 
+如果服务器直连 GitHub 不稳定，可以选用你信任的第三方加速入口：
+
+```bash
+EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.com bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
+```
+
+```bash
+EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.org bash <(curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)
+```
+
+这两个域名属于同一个第三方服务。`EASY_DEPLOY_GITHUB_PROXY` 只对本次运行生效，向导会用这个前缀查询版本、下载二进制和校验文件。向导以 root 运行，请只使用你信任的入口。
+
 首次安装可选最新正式版（默认）、最新 beta 版或服务器上的本地二进制文件。向导会检查监听端口（默认 5200），可在启动前更改。程序路径固定为 `/usr/local/bin/easy-deploy`。再次运行可更新或卸载，更新还可指定版本，卸载默认保留 `/root/.easy-deploy/`。
 
 ## 构建与发布

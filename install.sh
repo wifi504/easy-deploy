@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 
 repo=wifi504/easy-deploy
+github_proxy=${EASY_DEPLOY_GITHUB_PROXY:-}
 binary=/usr/local/bin/easy-deploy
 service=easy-deploy.service
 unit=/etc/systemd/system/$service
@@ -16,6 +17,14 @@ transaction_active=0
 download_pids=()
 
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
+
+github_url() {
+    if [[ -n $github_proxy ]]; then
+        printf '%s/%s\n' "${github_proxy%/}" "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
 
 cleanup() {
     local status=$? pid
@@ -328,7 +337,8 @@ release_tag() {
 
 find_release() {
     local channel=$1 requested=${2:-} page=1 tags tag best='' more status
-    local api="https://api.github.com/repos/$repo/releases"
+    local api
+    api=$(github_url "https://api.github.com/repos/$repo/releases")
     case $channel in
         specific)
             status=$(curl -sSL --retry 3 --retry-delay 1 --max-time 30 -w '%{http_code}' \
@@ -495,9 +505,10 @@ download_binary() {
 }
 
 fetch_remote() {
-    local base="https://github.com/$repo/releases/download/$target" checksum
+    local base checksum
     local asset=easy-deploy_linux_$arch
     local download_total downloaded_bytes download_speed
+    base=$(github_url "https://github.com/$repo/releases/download/$target")
     show_progress 0 0 0 0 '正在连接下载源…'
     if ! curl -fsSL --retry 3 --retry-delay 1 --max-time 30 -o "$work_dir/SHA256SUMS" "$base/SHA256SUMS" 2> "$work_dir/checksum.error"; then
         printf '\n' >/dev/tty
@@ -787,6 +798,9 @@ uninstall_service() {
 
 [[ $EUID == 0 ]] || fail '请以 root 身份运行安装向导。'
 [[ $(uname -s) == Linux ]] || fail '仅支持 Linux。'
+if [[ -n $github_proxy && ! $github_proxy =~ ^https://[^[:space:]/?#@]+(/[^[:space:]?#]*)?$ ]]; then
+    fail 'EASY_DEPLOY_GITHUB_PROXY 必须是无凭据、查询参数或片段的 HTTPS URL 前缀。'
+fi
 for command in curl systemctl ss ip flock timeout sha256sum awk od wc stty stat uname grep mktemp install chmod mv rm cp cat sleep mkdir rmdir sync; do
     command -v "$command" >/dev/null || fail "缺少必要命令：$command"
 done
