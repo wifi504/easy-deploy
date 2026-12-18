@@ -156,7 +156,7 @@ jobs:
           : "${GITEE_RELEASE_TOKEN:?请配置 GITEE_RELEASE_TOKEN}"
           api=https://gitee.com/api/v5/repos/wifi504/easy-deploy/releases
           mirror=https://gitee.com/wifi504/easy-deploy.git
-          files=(easy-deploy_linux_amd64 easy-deploy_linux_arm64 SHA256SUMS)
+          files=(SHA256SUMS easy-deploy_linux_amd64 easy-deploy_linux_arm64)
           verification=$(mktemp -d)
           mkdir "$verification/github" "$verification/gitee"
           gh release download "$RELEASE_TAG" --dir "$verification/github" \
@@ -208,7 +208,9 @@ jobs:
             case "$status" in
               200) ;;
               404)
-                curl --fail --silent --show-error --max-time 180 \
+                printf '上传 Gitee 附件 %s\n' "$file"
+                curl --fail --silent --show-error --http1.1 --header 'Expect:' \
+                  --connect-timeout 15 --max-time 180 \
                   --form-string "access_token=$GITEE_RELEASE_TOKEN" \
                   --form "file=@$file" --output /dev/null "$api/$release_id/attach_files"
                 curl --fail --silent --show-error --location --max-time 120 \
