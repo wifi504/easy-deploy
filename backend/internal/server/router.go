@@ -1,15 +1,17 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/wifi504/easy-deploy/backend/internal/auth"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 	"github.com/wifi504/easy-deploy/backend/internal/webembed"
 )
 
-func NewRouter() *gin.Engine {
+func NewRouter(store *auth.Store) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		start := time.Now()
@@ -23,7 +25,14 @@ func NewRouter() *gin.Engine {
 	api.GET("/", func(c *gin.Context) {
 		c.String(http.StatusOK, "hello")
 	})
+	registerAuth(api, store)
 	router.GET("/healthz", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		if err := store.Ready(ctx); err != nil {
+			c.Status(http.StatusServiceUnavailable)
+			return
+		}
 		c.Status(http.StatusNoContent)
 	})
 	router.NoRoute(gin.WrapH(webembed.Handler()))

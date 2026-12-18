@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/wifi504/easy-deploy/backend/internal/auth"
 	"github.com/wifi504/easy-deploy/backend/internal/config"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 	"github.com/wifi504/easy-deploy/backend/internal/server"
@@ -82,9 +83,16 @@ func run() int {
 	}
 	defer logo.Close()
 
+	store, err := auth.Open(dataDir)
+	if err != nil {
+		logging.AppAuth.Error("初始化 SQLite 失败：%v", err)
+		return 1
+	}
+	defer store.Close()
+
 	httpServer := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Server.Port),
-		Handler:           server.NewRouter(),
+		Handler:           server.NewRouter(store),
 		ReadHeaderTimeout: time.Duration(cfg.Server.ReadHeaderTimeoutSeconds) * time.Second,
 	}
 	logging.AppServer.Info("Easy Deploy %s，HTTP 服务监听 %s", version.Current(), httpServer.Addr)

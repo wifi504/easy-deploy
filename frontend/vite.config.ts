@@ -39,7 +39,7 @@ export default defineConfig(({ command, isPreview }) => {
       strictPort: true,
       proxy: target
         ? {
-            '^/api/v1(?:/|\\?|$)': { target, changeOrigin: true },
+            '^/api/v1(?:/|\\?|$)': { target },
           }
         : undefined,
     },

@@ -22,5 +22,5 @@ logs:
   # 是否同时输出到控制台，可选 true 或 false。
   stdout: true
   # 可按 scopes.<域>.level 和 scopes.<域>.modules.<模块>.level 覆盖级别。
-  # 域和模块为 app/config、app/server、gin/engine、gin/access。省略级别时继承上一级。
+  # 域和模块为 app/config、app/server、app/auth、gin/engine、gin/access。省略级别时继承上一级。
   scopes: {}
