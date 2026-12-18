@@ -14,7 +14,8 @@ pnpm-debug.log*
 /backend/dist/
 /backend/easy-deploy
 /backend/easy-deploy.exe
-/backend/internal/webembed/dist/
+/backend/internal/webembed/dist/*
+!/backend/internal/webembed/dist/.gitkeep
 *.test
 *.prof
 coverage.out

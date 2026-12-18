@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
+	"github.com/wifi504/easy-deploy/backend/internal/webembed"
 )
 
 func NewRouter() *gin.Engine {
@@ -18,11 +19,13 @@ func NewRouter() *gin.Engine {
 		logging.GinEngine.Error("处理 HTTP 请求时发生异常：%v", recovered)
 		c.AbortWithStatus(http.StatusInternalServerError)
 	}))
-	router.GET("/", func(c *gin.Context) {
+	api := router.Group("/api/v1")
+	api.GET("/", func(c *gin.Context) {
 		c.String(http.StatusOK, "hello")
 	})
 	router.GET("/healthz", func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
+	router.NoRoute(gin.WrapH(webembed.Handler()))
 	return router
 }
