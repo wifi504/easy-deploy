@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 
 repo=wifi504/easy-deploy
+release_source=${EASY_DEPLOY_SOURCE:-github}
 github_proxy=${EASY_DEPLOY_GITHUB_PROXY:-}
 binary=/usr/local/bin/easy-deploy
 service=easy-deploy.service
@@ -275,7 +276,7 @@ write_install_config() {
 
 # 只读取发布元数据和附件名称，排除旧版归档及缺少当前架构制品的发布。
 release_tag() {
-    awk -v channel="$1" -v binary_asset="easy-deploy_linux_$arch" '
+    awk -v channel="$1" -v source="$release_source" -v binary_asset="easy-deploy_linux_$arch" '
         function consume(token) {
             if (depth == 0 && !started) {
                 started = 1
@@ -293,7 +294,7 @@ release_tag() {
             } else if (token == "}" || token == "]") {
                 if (token == "}" && depth == release_depth) {
                     count++
-                    if (tag != "" && draft == "false" && has_binary && has_checksums &&
+                    if (tag != "" && (draft == "false" || (source == "gitee" && draft == "")) && has_binary && has_checksums &&
                         (channel == "specific" || (channel == "stable" && prerelease == "false") ||
                          (channel == "beta" && prerelease == "true" && tag ~ /-beta([.+-]|[0-9]|$)/))) {
                         print tag
@@ -338,13 +339,20 @@ release_tag() {
 find_release() {
     local channel=$1 requested=${2:-} page=1 tags tag best='' more status
     local api
-    api=$(github_url "https://api.github.com/repos/$repo/releases")
+    if [[ $release_source == gitee ]]; then
+        api="https://gitee.com/api/v5/repos/$repo/releases"
+    else
+        api=$(github_url "https://api.github.com/repos/$repo/releases")
+    fi
     case $channel in
         specific)
             status=$(curl -sSL --retry 3 --retry-delay 1 --max-time 30 -w '%{http_code}' \
                 -o "$work_dir/releases.json" "$api/tags/$requested") || return 1
             [[ $status != 404 ]] || return 2
             [[ $status == 200 ]] || return 1
+            if [[ $release_source == gitee && $(< "$work_dir/releases.json") =~ ^[[:space:]]*null[[:space:]]*$ ]]; then
+                return 2
+            fi
             tags=$(release_tag specific < "$work_dir/releases.json") || return 1
             [[ $tags == "$requested" ]] || return 2
             printf '%s\n' "$tags" ;;
@@ -376,7 +384,7 @@ select_remote() {
             specific) fail "发布 $requested 缺少 Linux $arch 二进制或 SHA256SUMS，或尚未发布。" ;;
         esac
     fi
-    (( status == 0 )) || fail '无法查询 GitHub 发布，请检查网络或稍后重试。'
+    (( status == 0 )) || fail "无法查询发布（$release_source），请检查网络或稍后重试。"
     valid_version "$target" || fail "发布标签格式无效：$target"
 }
 
@@ -508,7 +516,11 @@ fetch_remote() {
     local base checksum
     local asset=easy-deploy_linux_$arch
     local download_total downloaded_bytes download_speed
-    base=$(github_url "https://github.com/$repo/releases/download/$target")
+    if [[ $release_source == gitee ]]; then
+        base="https://gitee.com/$repo/releases/download/$target"
+    else
+        base=$(github_url "https://github.com/$repo/releases/download/$target")
+    fi
     show_progress 0 0 0 0 '正在连接下载源…'
     if ! curl -fsSL --retry 3 --retry-delay 1 --max-time 30 -o "$work_dir/SHA256SUMS" "$base/SHA256SUMS" 2> "$work_dir/checksum.error"; then
         printf '\n' >/dev/tty
@@ -760,7 +772,8 @@ uninstall_service() {
 
 [[ $EUID == 0 ]] || fail '请以 root 身份运行安装向导。'
 [[ $(uname -s) == Linux ]] || fail '仅支持 Linux。'
-if [[ -n $github_proxy && ! $github_proxy =~ ^https://[^[:space:]/?#@]+(/[^[:space:]?#]*)?$ ]]; then
+[[ $release_source == github || $release_source == gitee ]] || fail 'EASY_DEPLOY_SOURCE 必须是 github 或 gitee。'
+if [[ $release_source == github && -n $github_proxy && ! $github_proxy =~ ^https://[^[:space:]/?#@]+(/[^[:space:]?#]*)?$ ]]; then
     fail 'EASY_DEPLOY_GITHUB_PROXY 必须是无凭据、查询参数或片段的 HTTPS URL 前缀。'
 fi
 for command in curl systemctl ss ip flock timeout sha256sum awk od wc stty stat uname grep mktemp install chmod mv rm cp cat sleep mkdir rmdir sync; do

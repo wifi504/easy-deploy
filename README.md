@@ -10,20 +10,13 @@ Easy Deploy 是面向软件工程师的 Linux 部署管理工具，由目标服�
 sudo -H bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
 ```
 
-<details>
-<summary>GitHub 访问不稳定？查看第三方加速入口</summary>
+国内用户可使用 Gitee 源快速安装：
 
 ```bash
-sudo -H bash -c 'EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.com bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
+sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wifi504/easy-deploy/raw/main/install.sh)'
 ```
 
-```bash
-sudo -H bash -c 'EASY_DEPLOY_GITHUB_PROXY=https://gh-proxy.org bash <(curl -fsSL https://gh-proxy.org/https://raw.githubusercontent.com/wifi504/easy-deploy/main/install.sh)'
-```
-
-这两个域名属于同一个第三方服务。`EASY_DEPLOY_GITHUB_PROXY` 只对本次运行生效，向导会用这个前缀查询版本、下载二进制和校验文件。向导以 root 运行，请只使用你信任的入口。
-
-</details>
+首次安装需要选择已同步到 Gitee、支持 HTTPS 初始化的版本。正式版尚未同步时，可选择满足此条件的 beta 版。
 
 首次安装可选最新正式版（默认）、最新 beta 版或服务器上的本地二进制文件。向导会检查监听端口（默认 5200），可在启动前更改。程序路径固定为 `/usr/local/bin/easy-deploy`。再次运行可更新或卸载，更新还可指定版本，卸载默认保留 `/root/.easy-deploy/`。
 
