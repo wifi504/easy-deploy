@@ -5,32 +5,24 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: 已在 GitHub 发布、需要补发到 Gitee 的版本标签
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.release_tag || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   checks:
-    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
   release:
-    if: always() && (needs.checks.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.checks.result == 'skipped'))
     needs: checks
     permissions:
       contents: write
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.ref_name }}
       VERSION_TAG_PATTERN: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$'
     defaults:
       run:
@@ -40,39 +32,29 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 核对补发版本
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [[ $RELEASE_TAG =~ $VERSION_TAG_PATTERN ]]
-          gh release view "$RELEASE_TAG" --json body,isDraft |
-            jq -er 'select(.isDraft == false) | .body' > "$RUNNER_TEMP/release-notes.md"
       - uses: actions/setup-go@v7
-        if: github.event_name == 'push'
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v7
-        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
+        if: hashFiles('frontend/package.json') != ''
         with:
           node-version: '22'
           package-manager-cache: false
       - name: 构建前端
-        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
+        if: hashFiles('frontend/package.json') != ''
         working-directory: frontend
         run: |
           corepack enable
           pnpm install --frozen-lockfile
           pnpm run build
       - name: 准备前端嵌入资源
-        if: github.event_name == 'push' && hashFiles('frontend/package.json') != ''
+        if: hashFiles('frontend/package.json') != ''
         run: |
           test -f frontend/dist/index.html
           mkdir -p backend/internal/webembed/dist
           cp -a frontend/dist/. backend/internal/webembed/dist/
       - name: 构建 Linux 制品
-        if: github.event_name == 'push'
         working-directory: backend
         env:
           CGO_ENABLED: '0'
@@ -87,14 +69,12 @@ jobs:
           GOARCH=amd64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_amd64 ./cmd/easy-deploy
           GOARCH=arm64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_arm64 ./cmd/easy-deploy
       - name: 校验并核对制品版本
-        if: github.event_name == 'push'
         working-directory: backend/dist
         run: |
           sha256sum easy-deploy_linux_amd64 easy-deploy_linux_arm64 > SHA256SUMS
           sha256sum --check SHA256SUMS
           test "$(./easy-deploy_linux_amd64 version)" = "$RELEASE_TAG"
       - name: 生成发布说明
-        if: github.event_name == 'push'
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
           tags=$(git tag --merged "$RELEASE_TAG")
@@ -133,7 +113,6 @@ jobs:
               "$previous" "$RELEASE_TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG"
           } > "$notes"
       - name: 发布 GitHub Release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -148,97 +127,3 @@ jobs:
             backend/dist/easy-deploy_linux_amd64 \
             backend/dist/easy-deploy_linux_arm64 \
             backend/dist/SHA256SUMS
-      - name: 发布 Gitee Release
-        timeout-minutes: 45
-        env:
-          GITEE_RELEASE_TOKEN: ${{ secrets.GITEE_RELEASE_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          : "${GITEE_RELEASE_TOKEN:?请配置 GITEE_RELEASE_TOKEN}"
-          api=https://gitee.com/api/v5/repos/wifi504/easy-deploy/releases
-          mirror=https://gitee.com/wifi504/easy-deploy.git
-          files=(SHA256SUMS easy-deploy_linux_amd64 easy-deploy_linux_arm64)
-          verification=$(mktemp -d)
-          mkdir "$verification/github" "$verification/gitee"
-          gh release download "$RELEASE_TAG" --dir "$verification/github" \
-            --pattern "${files[0]}" --pattern "${files[1]}" --pattern "${files[2]}"
-
-          # 始终复用 GitHub 已发布的文件，重跑时也使用原始制品。
-          cd "$verification/github"
-          sha256sum --check SHA256SUMS
-          expected=$(git -C "$GITHUB_WORKSPACE" rev-parse "$RELEASE_TAG^{commit}")
-          for attempt in {1..30}; do
-            if refs=$(timeout 10 git ls-remote "$mirror" "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}"); then
-              mirrored=$(awk -v ref="refs/tags/$RELEASE_TAG" '$2 == ref {tag=$1} $2 == ref "^{}" {commit=$1} END {print (commit ? commit : tag)}' <<< "$refs")
-              [[ $mirrored != "$expected" ]] || break
-            fi
-            if (( attempt == 30 )); then
-              printf 'Gitee 尚未同步标签 %s 到提交 %s\n' "$RELEASE_TAG" "$expected" >&2
-              exit 1
-            fi
-            sleep 10
-          done
-
-          prerelease=false
-          if [[ $RELEASE_TAG == *-beta.* ]]; then prerelease=true; fi
-          status=$(curl --silent --show-error --max-time 30 --output "$verification/release.json" \
-            --write-out '%{http_code}' "$api/tags/$RELEASE_TAG")
-          # Gitee 查不到发行版时也可能返回 HTTP 200 和 JSON null。
-          if [[ $status == 200 ]] && jq -e '. == null' "$verification/release.json" >/dev/null; then
-            status=404
-          fi
-          case "$status" in
-            200) ;;
-            404)
-              jq -n --arg tag "$RELEASE_TAG" --arg commit "$expected" \
-                --rawfile notes "$RUNNER_TEMP/release-notes.md" --argjson prerelease "$prerelease" \
-                '{access_token: env.GITEE_RELEASE_TOKEN, tag_name: $tag, target_commitish: $commit,
-                  name: ("Easy Deploy " + $tag), body: $notes, prerelease: $prerelease}' |
-                curl --fail --silent --show-error --max-time 60 \
-                  --header 'Content-Type: application/json' --data-binary @- \
-                  --output "$verification/release.json" "$api"
-              ;;
-            *) printf '查询 Gitee Release 失败（HTTP %s）\n' "$status" >&2; exit 1 ;;
-          esac
-          release_id=$(jq -er --arg tag "$RELEASE_TAG" --argjson beta "$prerelease" \
-            'select(.tag_name == $tag and .prerelease == $beta) | .id' "$verification/release.json")
-          failed=()
-          for file in "${files[@]}"; do
-            download="https://gitee.com/wifi504/easy-deploy/releases/download/$RELEASE_TAG/$file"
-            verified=false
-            for attempt in 1 2; do
-              status=$(curl --silent --show-error --location --max-time 120 \
-                --output "$verification/gitee/$file" --write-out '%{http_code}' "$download") || status=000
-              if [[ $status == 200 ]]; then
-                if cmp -- "$file" "$verification/gitee/$file"; then verified=true; fi
-                break
-              fi
-              if [[ $status == 404 ]]; then
-                printf '上传 Gitee 附件 %s（%s 字节，第 %s 次）\n' "$file" "$(wc -c < "$file")" "$attempt"
-                # 即使上传超时，也先回读检查，避免重复上传已落盘的附件。
-                if curl --fail --silent --show-error --http1.1 --header 'Expect:' \
-                  --connect-timeout 15 --max-time 480 \
-                  --form-string "access_token=$GITEE_RELEASE_TOKEN" \
-                  --form "file=@$file" --output /dev/null \
-                  --write-out 'HTTP %{http_code}, uploaded=%{size_upload}, speed=%{speed_upload}, first_byte=%{time_starttransfer}s, total=%{time_total}s\n' \
-                  "$api/$release_id/attach_files"; then
-                  if curl --fail --silent --show-error --location --max-time 120 \
-                    --retry 3 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
-                    --output "$verification/gitee/$file" "$download" &&
-                    cmp -- "$file" "$verification/gitee/$file"; then
-                    verified=true
-                  fi
-                  break
-                fi
-              else
-                printf '查询 Gitee 附件 %s 失败（HTTP %s）\n' "$file" "$status" >&2
-              fi
-              if (( attempt == 1 )); then sleep 5; fi
-            done
-            if [[ $verified != true ]]; then failed+=("$file"); fi
-          done
-          if (( ${#failed[@]} )); then
-            printf 'Gitee 附件未通过回读校验：%s\n' "${failed[*]}" >&2
-            exit 1
-          fi
-          (cd "$verification/gitee" && sha256sum --check SHA256SUMS)
