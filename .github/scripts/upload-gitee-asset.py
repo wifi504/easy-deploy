@@ -19,8 +19,9 @@ def main():
         complete = total > 0 and uploaded >= total
         if (complete and not waiting) or now - last_log >= 5:
             size = str(total) if total > 0 else "待确定"
+            percent = f"（{uploaded / total:.1%}）" if total > 0 else ""
             state = "，正在等待 Gitee 响应" if complete else ""
-            print(f"{label} 已上传 {uploaded} / {size} B{state}", flush=True)
+            print(f"{label} 已上传 {uploaded} / {size} B{percent}{state}", flush=True)
             last_log = now
         waiting = complete
         return 0
