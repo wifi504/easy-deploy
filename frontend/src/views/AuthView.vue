@@ -15,12 +15,21 @@
         <a-form-item field="password" label="密码" :rules="[{ required: true, message: '请输入密码' }]">
           <a-input-password v-model="form.password" :autocomplete="setup ? 'new-password' : 'current-password'" :placeholder="setup ? '至少 12 个字符，最多 72 字节' : undefined" />
         </a-form-item>
-        <a-form-item v-if="setup" field="code" label="管理员初始化码" :rules="[{ required: true, message: '请输入安装向导显示的初始化码' }]">
-          <a-input-password v-model="form.code" autocomplete="one-time-code" />
-        </a-form-item>
         <a-form-item v-if="setup" field="confirmation" label="确认密码" :rules="[{ required: true, message: '请再次输入密码' }]">
           <a-input-password v-model="form.confirmation" autocomplete="new-password" />
         </a-form-item>
+        <a-form-item v-if="setup" field="code" label="管理员初始化码" :rules="[{ required: true, message: '请输入管理员初始化码' }]">
+          <a-input-password v-model="form.code" autocomplete="one-time-code" />
+        </a-form-item>
+        <div v-if="setup" class="mb-5 text-sm text-[var(--color-text-2)]">
+          <p class="m-0 mb-2">
+            初始化码有效期为 15 分钟。过期后，在服务器终端运行以下命令重新生成。
+          </p>
+          <code class="block break-all">sudo easy-deploy prepare-install {{ panelIP }}</code>
+          <p v-if="!hostIP" class="m-0 mt-2">
+            请将「面板 IP」替换为安装时填写的 IP 地址。
+          </p>
+        </div>
         <a-alert v-if="error" class="mb-4" type="error">
           {{ error }}
         </a-alert>
@@ -40,6 +49,13 @@ import { auth, AuthResponseError } from '@/utils/auth'
 const props = defineProps<{ setup: boolean }>()
 const emit = defineEmits<{ loggedIn: [user: User], initialized: [] }>()
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
+const hostname = window.location.hostname
+const hostIP = hostname.startsWith('[')
+  ? hostname.slice(1, -1)
+  : /^\d+(?:\.\d+){3}$/.test(hostname)
+    ? hostname
+    : ''
+const panelIP = hostIP || '面板 IP'
 const form = reactive({
   username: '',
   password: '',
