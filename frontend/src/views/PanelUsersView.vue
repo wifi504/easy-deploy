@@ -47,7 +47,7 @@
       </template>
       <template #cards>
         <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
-          <a-empty v-if="!loading && !loadError && !result.items.length" description="暂无面板用户" />
+          <a-empty v-if="!loading && !loadError && !result.items.length" class="col-span-full" description="暂无面板用户" />
           <article v-for="user in result.items" :key="user.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
             <header class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="m-0 min-w-0 text-sm font-semibold">

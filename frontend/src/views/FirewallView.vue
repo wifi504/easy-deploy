@@ -250,7 +250,7 @@
             </template>
             <template #cards>
               <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
-                <a-empty v-if="!loading && !visibleRules.length" description="未读到此方向的规则" />
+                <a-empty v-if="!loading && !visibleRules.length" class="col-span-full" description="未读到此方向的规则" />
                 <article v-for="rule in visibleRules" :key="rule.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
                   <header class="flex flex-wrap items-center gap-2">
                     <h2 class="m-0 text-sm font-semibold">
@@ -277,32 +277,34 @@
                       {{ rule.description }}
                     </dd>
                   </dl>
-                  <div v-if="rule.editable" class="mt-3 flex flex-wrap gap-1">
-                    <disabled-action-hint :reason="trialLockReason">
-                      <a-button :class="{ 'pointer-events-none': !!trial }" size="mini" type="secondary" :disabled="!!trial" @click="openRuleForm('edit', rule.source, rule.editable)">
-                        <template #icon>
-                          <icon-edit />
-                        </template>
-                        编辑
-                      </a-button>
-                    </disabled-action-hint>
-                    <disabled-action-hint :reason="trialLockReason">
-                      <a-button :class="{ 'pointer-events-none': !!trial }" size="mini" type="secondary" status="danger" :disabled="!!trial" @click="openRuleForm('delete', rule.source, rule.editable)">
-                        <template #icon>
-                          <icon-delete />
-                        </template>
-                        删除
-                      </a-button>
-                    </disabled-action-hint>
+                  <div v-if="rule.editable || rule.source === 'nf_tables'" class="mt-3 flex flex-wrap items-center gap-1 border-0 border-t border-solid border-divider pt-2">
+                    <template v-if="rule.editable">
+                      <disabled-action-hint :reason="trialLockReason">
+                        <a-button :class="{ 'pointer-events-none': !!trial }" size="mini" type="secondary" :disabled="!!trial" @click="openRuleForm('edit', rule.source, rule.editable)">
+                          <template #icon>
+                            <icon-edit />
+                          </template>
+                          编辑
+                        </a-button>
+                      </disabled-action-hint>
+                      <disabled-action-hint :reason="trialLockReason">
+                        <a-button :class="{ 'pointer-events-none': !!trial }" size="mini" type="secondary" status="danger" :disabled="!!trial" @click="openRuleForm('delete', rule.source, rule.editable)">
+                          <template #icon>
+                            <icon-delete />
+                          </template>
+                          删除
+                        </a-button>
+                      </disabled-action-hint>
+                    </template>
+                    <a-tooltip v-else content="归属未确认的内核规则仅供查看">
+                      <span class="inline-block" tabindex="0">
+                        <a-button class="pointer-events-none" type="secondary" size="mini" disabled>
+                          <template #icon><icon-lock /></template>
+                          只读
+                        </a-button>
+                      </span>
+                    </a-tooltip>
                   </div>
-                  <a-tooltip v-else-if="rule.source === 'nf_tables'" content="归属未确认的内核规则仅供查看">
-                    <span class="inline-block" tabindex="0">
-                      <a-button class="pointer-events-none" type="secondary" size="mini" disabled>
-                        <template #icon><icon-lock /></template>
-                        只读
-                      </a-button>
-                    </span>
-                  </a-tooltip>
                 </article>
               </div>
             </template>

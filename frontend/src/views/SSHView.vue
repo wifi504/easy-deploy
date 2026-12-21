@@ -26,9 +26,9 @@
       <a-card title="OpenSSH 状态" :aria-busy="!state || loading">
         <dl class="m-0 grid grid-cols-1 gap-3 @min-[24rem]:grid-cols-2 @min-[44rem]:grid-cols-3">
           <template v-if="!state">
-            <card-skeleton v-for="index in 6" :key="index" class="min-h-[84px] bg-canvas" />
+            <card-skeleton v-for="index in 6" :key="index" class="min-h-[84px]" />
           </template>
-          <div v-for="item in statusItems" :key="item.label" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
+          <div v-for="item in statusItems" :key="item.label" class="min-w-0 rounded-md border border-solid border-divider p-3">
             <dt class="flex min-h-6 items-center justify-between gap-2 text-sm text-[var(--color-text-2)]">
               {{ item.label }}
               <a-tooltip
@@ -129,8 +129,8 @@
           </template>
           <template #cards>
             <div class="grid gap-3 @min-[38rem]:grid-cols-2">
-              <a-empty v-if="!loading && !usersLoading && !usersError && !userPage.items.length" description="暂无系统用户" />
-              <article v-for="user in userPage.items" :key="user.name" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
+              <a-empty v-if="!loading && !usersLoading && !usersError && !userPage.items.length" class="col-span-full" description="暂无系统用户" />
+              <article v-for="user in userPage.items" :key="user.name" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3">
                 <header class="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 class="m-0 min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
                     {{ user.name }}

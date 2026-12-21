@@ -51,7 +51,7 @@
       </template>
       <template #cards>
         <div class="grid min-w-0 gap-3">
-          <a-empty v-if="!loading && !error && !result.items.length" description="暂无审计日志" />
+          <a-empty v-if="!loading && !error && !result.items.length" class="col-span-full" description="暂无审计日志" />
           <article v-for="event in result.items" :key="event.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
             <header class="flex flex-wrap items-center gap-2">
               <a-tag :color="domains[event.domain]?.color">
