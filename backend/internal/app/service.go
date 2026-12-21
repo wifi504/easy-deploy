@@ -10,6 +10,7 @@ import (
 
 	"github.com/wifi504/easy-deploy/backend/internal/auth"
 	"github.com/wifi504/easy-deploy/backend/internal/config"
+	"github.com/wifi504/easy-deploy/backend/internal/firewall"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 	"github.com/wifi504/easy-deploy/backend/internal/management"
 	"github.com/wifi504/easy-deploy/backend/internal/server"
@@ -52,12 +53,19 @@ func Serve() int {
 		return 1
 	}
 	policy := management.NewPolicyManager(dataDir)
+	firewallManager := firewall.NewManager(dataDir, cfg.Server.Port)
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
+			pending, err := firewallManager.Pending()
+			if err == nil && pending.ID != "" && !time.Now().Before(pending.Deadline) {
+				if err := rollbackFirewall(firewallManager, store, pending.ID); err != nil {
+					logging.AppServer.Error("恢复防火墙试用失败：%v", err)
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err := policy.Recover(ctx)
+			err = policy.Recover(ctx)
 			cancel()
 			if err != nil {
 				logging.AppSSH.Error("检查待回退 SSH 配置失败：%v", err)
@@ -66,7 +74,7 @@ func Serve() int {
 	}()
 	httpServer := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Server.Port),
-		Handler:           server.NewRouter(store, policy),
+		Handler:           server.NewRouter(store, policy, firewallManager),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: time.Duration(cfg.Server.ReadHeaderTimeoutSeconds) * time.Second,
 	}

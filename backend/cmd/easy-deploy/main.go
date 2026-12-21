@@ -44,6 +44,16 @@ func runCommand(args []string, output io.Writer) error {
 			return errors.New("用法：easy-deploy recover-user <用户名>")
 		}
 		return app.RecoverUser(args[1])
+	case "firewall-restore":
+		if len(args) != 1 {
+			return errors.New("防火墙恢复命令不接受额外参数")
+		}
+		return app.RestoreFirewall()
+	case "firewall-rollback":
+		if len(args) != 2 {
+			return errors.New("缺少防火墙试用标识")
+		}
+		return app.RollbackFirewall(args[1])
 	case "installer":
 		return runInstallerCommand(args[1:], output)
 	default:

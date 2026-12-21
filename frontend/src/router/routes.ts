@@ -16,6 +16,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SSHView.vue'),
   },
   {
+    path: '/firewall',
+    name: 'firewall',
+    component: () => import('@/views/FirewallView.vue'),
+  },
+  {
     path: '/personal-settings',
     name: 'personal-settings',
     meta: { navigation: 'personal' },

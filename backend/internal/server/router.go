@@ -7,12 +7,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/wifi504/easy-deploy/backend/internal/auth"
+	"github.com/wifi504/easy-deploy/backend/internal/firewall"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 	"github.com/wifi504/easy-deploy/backend/internal/management"
 	"github.com/wifi504/easy-deploy/backend/internal/webembed"
 )
 
-func NewRouter(store *auth.Store, policy *management.PolicyManager) *gin.Engine {
+func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallManager *firewall.Manager) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		if c.Request.TLS == nil {
@@ -34,6 +35,7 @@ func NewRouter(store *auth.Store, policy *management.PolicyManager) *gin.Engine 
 	registerAuth(api, store)
 	registerPanel(api, store)
 	registerSSH(api, store, policy)
+	registerFirewall(api, store, firewallManager)
 	router.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 		defer cancel()
