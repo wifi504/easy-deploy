@@ -26,8 +26,13 @@ export const routes: RouteRecordRaw[] = [
     path: '/panel-management',
     name: 'panel-management',
     meta: { navigation: 'panel' },
-    component: () => import('@/views/SettingsPlaceholderView.vue'),
-    props: { title: '面板管理' },
+    component: () => import('@/views/PanelUsersView.vue'),
+  },
+  {
+    path: '/panel-management/audit',
+    name: 'panel-audit',
+    meta: { navigation: 'panel' },
+    component: () => import('@/views/PanelAuditView.vue'),
   },
   {
     path: '/:pathMatch(.*)*',

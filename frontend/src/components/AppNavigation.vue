@@ -18,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import { IconArrowLeft, IconCodeSquare, IconDashboard, IconSettings, IconUser } from '@arco-design/web-vue/es/icon'
+import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -42,7 +42,8 @@ const personalMenu = {
 const panelMenu = {
   label: '面板管理导航',
   items: [
-    { name: 'panel-management', label: '面板管理', icon: IconSettings },
+    { name: 'panel-management', label: '面板用户', icon: IconUserGroup },
+    { name: 'panel-audit', label: '审计日志', icon: IconFile },
   ],
 }
 

@@ -32,6 +32,7 @@ func NewRouter(store *auth.Store, policy *management.PolicyManager) *gin.Engine 
 		c.String(http.StatusOK, "hello")
 	})
 	registerAuth(api, store)
+	registerPanel(api, store)
 	registerSSH(api, store, policy)
 	router.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)

@@ -71,6 +71,19 @@ func TestHostAdminNeedsTLSAndUsesCodeOnce(t *testing.T) {
 	if res := call("https://example.test/api/v1/ssh/users/root/sudo", `{"uid":0,"enabled":false}`, cookies[0]); res.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("管理员也不能关闭 root 的 sudo，实际返回 %d", res.Code)
 	}
+	const password = "never-store-this-system-password"
+	res = call("https://example.test/api/v1/ssh/users/invalid%20user/password", `{"systemPassword":"`+password+`"}`, cookies[0])
+	if res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("无效系统用户的密码变更返回 %d", res.Code)
+	}
+	events, err := store.PanelAudit(t.Context(), 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 4 || events[0].Action != "system-password" || events[0].ActorUsername != "local-admin" ||
+		events[0].TargetUsername != "invalid user" || events[0].Detail != "设置系统密码（未成功）" {
+		t.Fatalf("SSH 写操作未按预期审计：%+v", events)
+	}
 	if res := call("https://example.test/api/v1/auth/logout", "", cookies[0]); res.Code != http.StatusNoContent {
 		t.Fatalf("退出返回 %d", res.Code)
 	}

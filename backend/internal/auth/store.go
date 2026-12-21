@@ -44,7 +44,7 @@ func Open(dataDir string) (*Store, error) {
 	if filepath.VolumeName(path) != "" {
 		uriPath = "/" + uriPath
 	}
-	dsn := url.URL{Scheme: "file", Path: uriPath, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"}
+	dsn := url.URL{Scheme: "file", Path: uriPath, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
@@ -69,10 +69,6 @@ func Open(dataDir string) (*Store, error) {
 			-- 会话过期时间，单位为 Unix 秒。
 			expires_at INTEGER NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS host_admins (
-			-- 已由主机管理员授权的面板用户。
-			user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE
-		);
 		CREATE TABLE IF NOT EXISTS admin_activation (
 			-- 只保留最近一次发行的初始化码。
 			id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -82,6 +78,9 @@ func Open(dataDir string) (*Store, error) {
 			expires_at INTEGER NOT NULL
 		);
 	`)
+	if err == nil {
+		err = migratePanelUsers(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -93,7 +92,8 @@ func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Ready(ctx context.Context) error {
 	var users, sessions bool
-	return s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users), EXISTS(SELECT 1 FROM sessions)`).Scan(&users, &sessions)
+	var audit bool
+	return s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT enabled FROM users), EXISTS(SELECT 1 FROM sessions), EXISTS(SELECT 1 FROM panel_audit)`).Scan(&users, &sessions, &audit)
 }
 
 func (s *Store) NeedsSetup(ctx context.Context) (bool, error) {
@@ -105,7 +105,7 @@ func (s *Store) NeedsSetup(ctx context.Context) (bool, error) {
 func (s *Store) Login(ctx context.Context, username, password string) (User, string, error) {
 	var user User
 	var hash string
-	err := s.db.QueryRowContext(ctx, `SELECT id, username, password_hash FROM users WHERE username = ?`, username).Scan(&user.ID, &user.Username, &hash)
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, password_hash FROM users WHERE username = ? AND enabled = 1`, username).Scan(&user.ID, &user.Username, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", ErrCredentials
 	}
@@ -121,7 +121,14 @@ func (s *Store) Login(ctx context.Context, username, password string) (User, str
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return User{}, "", err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`, tokenHash[:], user.ID, now.Add(SessionLifetime).Unix())
+	err = s.db.QueryRowContext(ctx, `
+		INSERT INTO sessions (token_hash, user_id, expires_at)
+		SELECT ?, id, ? FROM users WHERE id = ? AND enabled = 1 AND password_hash = ?
+		RETURNING user_id
+	`, tokenHash[:], now.Add(SessionLifetime).Unix(), user.ID, hash).Scan(&user.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, "", ErrCredentials
+	}
 	return user, token, err
 }
 
@@ -130,7 +137,7 @@ func (s *Store) CurrentUser(ctx context.Context, token string) (*User, error) {
 	var user User
 	err := s.db.QueryRowContext(ctx, `
 		SELECT users.id, users.username FROM sessions JOIN users ON users.id = sessions.user_id
-		WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+		WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.enabled = 1
 	`, hash[:], time.Now().Unix()).Scan(&user.ID, &user.Username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

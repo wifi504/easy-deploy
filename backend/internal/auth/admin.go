@@ -69,14 +69,8 @@ func (s *Store) Setup(ctx context.Context, code, username, password string) erro
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO host_admins (user_id) VALUES (?)`, id); err != nil {
+	if err := writePanelAudit(ctx, tx, User{Username: "安装初始化"}, User{ID: id, Username: username}, "create", "创建首位用户"); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-func (s *Store) IsHostAdmin(ctx context.Context, id int64) (bool, error) {
-	var admin bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM host_admins WHERE user_id = ?)`, id).Scan(&admin)
-	return admin, err
 }

@@ -3,7 +3,6 @@ package server
 import (
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -14,8 +13,6 @@ import (
 )
 
 const sessionCookie = "easy_deploy_session"
-
-var validUsername = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
 type credentials struct {
 	Code     string `json:"code"`
@@ -53,7 +50,7 @@ func registerAuth(api *gin.RouterGroup, store *auth.Store) {
 		if !ok {
 			return
 		}
-		if !validUsername.MatchString(input.Username) || utf8.RuneCountInString(input.Password) < 12 {
+		if !auth.ValidUsername.MatchString(input.Username) || utf8.RuneCountInString(input.Password) < 12 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "用户名须为 3–32 位字母、数字、点、下划线或短横线，密码至少 12 个字符"})
 			return
 		}

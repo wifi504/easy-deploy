@@ -37,35 +37,7 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 	}
 	var challengeLock sync.Mutex
 	challenges := make(map[int64]keyChallenge)
-	protection := http.NewCrossOriginProtection()
-	group := api.Group("/ssh", func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-		if err := protection.Check(c.Request); err != nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "不允许跨站请求"})
-			return
-		}
-		user, err := sessionUser(c, store)
-		if err != nil {
-			authError(c, err)
-			c.Abort()
-			return
-		}
-		if user == nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "请先登录"})
-			return
-		}
-		allowed, err := store.IsHostAdmin(c.Request.Context(), user.ID)
-		if err != nil {
-			authError(c, err)
-			c.Abort()
-			return
-		}
-		if !allowed {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "仅主机管理员可以使用 SSH 管理"})
-			return
-		}
-		c.Set("sshUser", user)
-	})
+	group := api.Group("/ssh", requirePanelUser(store))
 	group.GET("/status", func(c *gin.Context) {
 		ctx := c.Request.Context()
 		status, err := management.InspectSSH(ctx)
@@ -96,9 +68,14 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 			return
 		}
+		finishAudit, ok := beginSSHAudit(c, store, input.Name, "system-user-create", "新增系统用户")
+		if !ok {
+			return
+		}
+		defer finishAudit()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 30*time.Second)
 		defer cancel()
-		actor := c.MustGet("sshUser").(*auth.User)
+		actor := c.MustGet("panelUser").(*auth.User)
 		account, err := management.CreateAccount(ctx, input)
 		if err != nil {
 			logging.AppSSH.Info("面板用户 ID %d，创建系统用户 %q 失败", actor.ID, input.Name)
@@ -116,7 +93,14 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 			return
 		}
-		user := c.MustGet("sshUser").(*auth.User)
+		user := c.MustGet("panelUser").(*auth.User)
+		if action, detail := sshAccountAudit(operation, input); action != "" {
+			finishAudit, ok := beginSSHAudit(c, store, c.Param("name"), action, detail)
+			if !ok {
+				return
+			}
+			defer finishAudit()
+		}
 		switch operation {
 		case "sudo":
 			err := management.SetAccountSudo(c.Request.Context(), c.Param("name"), management.SudoAccountRequest{UID: input.UID, Enabled: input.SudoEnabled})
@@ -203,23 +187,37 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 			return
 		}
-		user := c.MustGet("sshUser").(*auth.User)
+		user := c.MustGet("panelUser").(*auth.User)
 		if policy == nil {
 			c.Status(http.StatusServiceUnavailable)
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 25*time.Second)
 		defer cancel()
-		var err error
 		operation := c.Param("operation")
+		var detail string
+		switch operation {
+		case "apply":
+			detail = sshPolicyDetail(input)
+		case "confirm":
+			detail = "确认并保留 SSH 配置"
+		case "rollback":
+			detail = "手动回退 SSH 配置"
+		default:
+			c.Status(http.StatusNotFound)
+			return
+		}
+		finishAudit, ok := beginSSHAudit(c, store, "OpenSSH", "ssh-policy-"+operation, detail)
+		if !ok {
+			return
+		}
+		defer finishAudit()
+		var err error
 		switch operation {
 		case "apply":
 			_, err = policy.Apply(ctx, management.Policy{RootLogin: input.RootLogin, Port: input.Port, PasswordAuth: input.PasswordAuth, PublicKeyAuth: input.PublicKeyAuth})
 		case "confirm", "rollback":
 			err = policy.Finish(ctx, operation == "confirm")
-		default:
-			c.Status(http.StatusNotFound)
-			return
 		}
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})

@@ -1,6 +1,7 @@
 # 后端规则
 
 - 后端放在 `backend/`，使用 Go、Gin 和 SQLite。Go 代码使用 `gofmt` 默认格式，以 Tab 缩进。
+- `cmd/easy-deploy/main.go` 只负责参数解析、命令分发和退出码处理，命令的业务逻辑放在 `internal/` 下职责对应的包中。
 - Easy Deploy 的所有运行时数据（包括 SQLite 数据库及其附属文件）统一存放在运行用户的 `~/.easy-deploy/` 下。
 - 后端统一使用 `github.com/wifi504/logo`，在 `backend/internal/logging` 集中注册日志域和模块，并接管 Gin 输出。访问日志记录方法、路径、状态码和耗时，省略查询参数。
 - 在带注释的默认 YAML 中维护全部配置项和默认值。启动时若缺少 `~/.easy-deploy/config.yaml`，创建空白文件，并应用用户配置覆盖默认值。

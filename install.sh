@@ -668,12 +668,12 @@ EOF
     staged=$(mktemp "${unit%/*}/.easy-deploy.XXXXXX") || fail '无法创建 systemd unit 临时文件。'
     install -m 0644 -- "$work_dir/service" "$staged" && mv -fT -- "$staged" "$unit" || fail '无法写入 systemd unit。'
     staged=
-    admin_details=$(HOME=/root timeout 60s "$binary" prepare-install "$management_ip" 9>&-) || fail '无法生成 HTTPS 证书和初始化码。'
+    admin_details=$(HOME=/root timeout 60s "$binary" prepare-install "$management_ip" 9>&-) || fail '无法准备面板自签名证书和初始化码。'
     systemctl daemon-reload && systemctl enable --now "$service" && address=$(wait_for_https) || fail '安装未通过服务就绪检查。'
     finish_transaction || fail '无法完成安装事务。'
     show_running_result '安装完成'
     if [[ -n $admin_details ]]; then
-        printf '%s\n%s\n' "$admin_details" '请在浏览器核对证书的 SHA-256 指纹并完成信任设置，再输入初始化码。'
+        printf '%s\n%s\n' "$admin_details" '请在浏览器核对面板自签名证书的 SHA-256 指纹并完成信任设置，再输入初始化码。'
     fi
 }
 

@@ -22,9 +22,22 @@ sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wi
 
 ### SSH 管理
 
-首次安装强制启用 HTTPS。向导会询问浏览器访问面板所用的 IP，并在终端显示访问地址、证书 SHA-256 指纹和一次性初始化码。核对浏览器证书的完整指纹后，用初始化码创建首位管理员。登录后即可使用 SSH 管理。
+首次安装强制启用 HTTPS。向导会根据浏览器访问面板所用的 IP 生成自签名证书，并在终端显示访问地址、公开自签名证书的 SHA-256 指纹和一次性初始化码。在浏览器核对完整指纹并完成信任设置后，用初始化码创建首位管理员。登录后即可使用 SSH 管理。
 
 修改 SSH 端口前请先在云安全组和主机防火墙放行新端口，并保持面板可访问。应用后，从另一终端验证新 SSH 登录，再在网页确认。超时未确认会自动回退。
+
+## 命令行
+
+| 命令 | 用途 |
+| --- | --- |
+| `easy-deploy` | 启动 HTTPS 服务。 |
+| `easy-deploy version` | 输出构建时嵌入的版本号。 |
+| `easy-deploy admin-cert` | 输出面板的公开自签名证书（PEM 格式）。 |
+| `sudo easy-deploy prepare-install <面板 IP>` | 准备面板自签名证书并签发首位管理员的初始化码。 |
+| `sudo easy-deploy recover-user <用户名>` | 在终端交互式重置已有面板用户的密码，并重新启用该用户。 |
+| `easy-deploy inspect-config` | 输出监听端口和用户配置项数量，供安装向导读取。 |
+| `easy-deploy inspect-config --https-install` | 供安装向导探测二进制是否支持 HTTPS 安装。 |
+| `easy-deploy render-config-port <端口>` | 输出更新了端口的 YAML，供安装向导写入配置。 |
 
 ## 本地开发
 
@@ -32,7 +45,7 @@ sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wi
 2. 将 `frontend/.env.example` 复制为 `frontend/.env.local`，将 `EASY_DEPLOY_DEV_API_TARGET` 填为 Linux 后端的 HTTPS 地址，例如 `https://<Linux 地址>:5200`。Vite 的代理目标只从这个文件读取，`.env.local` 由 Git 忽略，改动后重启 Vite。
 3. 从仓库根目录启动前端，然后打开 [http://localhost:5201](http://localhost:5201)。开发时 Vite 将同源的 `/api/v1` 请求原样转发到 Linux 后端。
 
-Vite 默认校验后端证书。可从可信的服务器控制台通过 `sudo easy-deploy admin-cert` 取得公开证书，复制到开发机并用 `EASY_DEPLOY_DEV_API_CA_FILE` 指定文件路径。仅在本地联调时，也可在 `.env.local` 设置 `EASY_DEPLOY_DEV_SKIP_TLS_VERIFY=true` 临时跳过校验。
+Vite 默认校验后端证书。可从可信的服务器控制台通过 `sudo easy-deploy admin-cert` 取得面板的公开自签名证书，复制到开发机并用 `EASY_DEPLOY_DEV_API_CA_FILE` 指定文件路径。仅在本地联调时，也可在 `.env.local` 设置 `EASY_DEPLOY_DEV_SKIP_TLS_VERIFY=true` 临时跳过校验。
 
 ```bash
 pnpm --dir frontend install --frozen-lockfile

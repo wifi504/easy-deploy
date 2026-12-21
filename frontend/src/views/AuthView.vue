@@ -27,7 +27,7 @@
           </p>
           <div class="flex items-center gap-2">
             <code class="min-w-0 flex-1 break-all">{{ renewCodeCommand }}</code>
-            <a-button type="text" size="small" html-type="button" aria-label="复制命令" title="复制命令" @click="copyRenewCodeCommand">
+            <a-button type="text" size="small" html-type="button" aria-label="复制命令" title="复制命令" @click="copyCommand(renewCodeCommand)">
               <template #icon>
                 <icon-copy />
               </template>
@@ -44,6 +44,24 @@
           {{ setup ? '创建用户' : '登录' }}
         </a-button>
       </a-form>
+      <details v-if="!setup" class="mt-4 text-sm text-[var(--color-text-2)]">
+        <summary class="cursor-pointer">
+          无法登录？
+        </summary>
+        <blockquote class="mx-0 mb-0 border-0 border-l-2 border-solid border-divider pl-3">
+          <p class="m-0">
+            在服务器终端执行命令，重置密码并启用已有面板用户。请将「用户名」替换为要恢复的用户名。
+          </p>
+          <div class="mt-2 flex items-center gap-2">
+            <code class="min-w-0 flex-1 break-all">{{ recoveryCommand }}</code>
+            <a-button type="text" size="small" aria-label="复制恢复命令" title="复制恢复命令" @click="copyCommand(recoveryCommand)">
+              <template #icon>
+                <icon-copy />
+              </template>
+            </a-button>
+          </div>
+        </blockquote>
+      </details>
     </a-card>
   </guest-layout>
 </template>
@@ -66,6 +84,7 @@ const hostIP = hostname.startsWith('[')
     ? hostname
     : ''
 const renewCodeCommand = `sudo easy-deploy prepare-install ${hostIP || '面板 IP'}`
+const recoveryCommand = 'sudo easy-deploy recover-user \'用户名\''
 const form = reactive({
   username: '',
   password: '',
@@ -75,9 +94,9 @@ const form = reactive({
 const busy = ref(false)
 const error = ref('')
 
-async function copyRenewCodeCommand() {
+async function copyCommand(command: string) {
   try {
-    await navigator.clipboard.writeText(renewCodeCommand)
+    await navigator.clipboard.writeText(command)
     Message.success('已复制命令')
   }
   catch {
