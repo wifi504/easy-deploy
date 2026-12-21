@@ -83,7 +83,7 @@ const hostIP = hostname.startsWith('[')
   : /^\d+(?:\.\d+){3}$/.test(hostname)
     ? hostname
     : ''
-const renewCodeCommand = `sudo easy-deploy prepare-install ${hostIP || '面板 IP'}`
+const renewCodeCommand = `sudo easy-deploy installer prepare-install ${hostIP || '面板 IP'}`
 const recoveryCommand = 'sudo easy-deploy recover-user \'用户名\''
 const form = reactive({
   username: '',

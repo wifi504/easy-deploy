@@ -33,11 +33,16 @@ sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wi
 | `easy-deploy` | 启动 HTTPS 服务。 |
 | `easy-deploy version` | 输出构建时嵌入的版本号。 |
 | `easy-deploy admin-cert` | 输出面板的公开自签名证书（PEM 格式）。 |
-| `sudo easy-deploy prepare-install <面板 IP>` | 准备面板自签名证书并签发首位管理员的初始化码。 |
 | `sudo easy-deploy recover-user <用户名>` | 在终端交互式重置已有面板用户的密码，并重新启用该用户。 |
-| `easy-deploy inspect-config` | 输出监听端口和用户配置项数量，供安装向导读取。 |
-| `easy-deploy inspect-config --https-install` | 供安装向导探测二进制是否支持 HTTPS 安装。 |
-| `easy-deploy render-config-port <端口>` | 输出更新了端口的 YAML，供安装向导写入配置。 |
+
+### 安装向导命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `easy-deploy installer inspect-config` | 输出监听端口和用户配置项数量。 |
+| `easy-deploy installer inspect-config --https-install` | 探测二进制是否支持 HTTPS 安装。 |
+| `easy-deploy installer render-config-port <端口>` | 输出更新了端口的 YAML，供安装向导写入配置。 |
+| `sudo easy-deploy installer prepare-install <面板 IP>` | 准备面板自签名证书并签发首位管理员的初始化码。初始化码过期后也可运行此命令重新签发。 |
 
 ## 本地开发
 

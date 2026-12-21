@@ -203,7 +203,7 @@ scan() {
     if [[ -d $data_dir ]]; then data_state='存在'; fi
     if [[ -e $config_file || -L $config_file ]]; then
         count='安装时读取'
-        if [[ $installed == 1 ]] && grep -aFq 'inspect-config' "$binary"; then
+        if [[ $installed == 1 ]]; then
             if summary=$(inspect_config "$binary"); then
                 read -r port count <<< "$summary"
             else
@@ -222,7 +222,7 @@ scan() {
 
 inspect_config() {
     local result
-    result=$(HOME=/root timeout 5s "$1" inspect-config 9>&-) || return 1
+    result=$(HOME=/root timeout 5s "$1" installer inspect-config 9>&-) || return 1
     [[ $result =~ ^[0-9]{1,5}\ [0-9]+$ ]] || return 1
     printf '%s\n' "$result"
 }
@@ -623,7 +623,7 @@ install_service() {
             *) fail '无效选项。' ;;
         esac
         [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
-        HOME=/root timeout 5s "$work_dir/candidate" inspect-config --https-install 9>&- ||
+        HOME=/root timeout 5s "$work_dir/candidate" installer inspect-config --https-install 9>&- ||
             fail '此制品不支持强制 HTTPS 初始化，请选择当前版本。'
         summary=$(inspect_config "$work_dir/candidate") || fail '无法读取用户配置和默认端口。'
         read -r original_port count <<< "$summary"
@@ -636,7 +636,7 @@ install_service() {
     read -r management_ip </dev/tty || return 0
     [[ -n $management_ip ]] || return 0
     if [[ $install_port != "$original_port" || ! -e $config_file ]]; then
-        HOME=/root timeout 5s "$work_dir/candidate" render-config-port "$install_port" \
+        HOME=/root timeout 5s "$work_dir/candidate" installer render-config-port "$install_port" \
             > "$work_dir/config.yaml" 9>&- || fail '无法生成用户配置。'
         write_config=1
     fi
@@ -668,7 +668,7 @@ EOF
     staged=$(mktemp "${unit%/*}/.easy-deploy.XXXXXX") || fail '无法创建 systemd unit 临时文件。'
     install -m 0644 -- "$work_dir/service" "$staged" && mv -fT -- "$staged" "$unit" || fail '无法写入 systemd unit。'
     staged=
-    admin_details=$(HOME=/root timeout 60s "$binary" prepare-install "$management_ip" 9>&-) || fail '无法准备面板自签名证书和初始化码。'
+    admin_details=$(HOME=/root timeout 60s "$binary" installer prepare-install "$management_ip" 9>&-) || fail '无法准备面板自签名证书和初始化码。'
     systemctl daemon-reload && systemctl enable --now "$service" && address=$(wait_for_https) || fail '安装未通过服务就绪检查。'
     finish_transaction || fail '无法完成安装事务。'
     show_running_result '安装完成'

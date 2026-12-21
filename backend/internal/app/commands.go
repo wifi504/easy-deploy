@@ -28,7 +28,7 @@ func WriteAdminCertificate(output io.Writer) error {
 
 func PrepareInstall(address string, output io.Writer) error {
 	if os.Geteuid() != 0 {
-		return errors.New("请以 root 运行 easy-deploy prepare-install <面板 IP>")
+		return errors.New("请以 root 运行 easy-deploy installer prepare-install <面板 IP>")
 	}
 	cfg, err := config.Load(rootDataDir)
 	if err != nil {

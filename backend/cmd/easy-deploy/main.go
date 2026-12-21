@@ -39,34 +39,46 @@ func runCommand(args []string, output io.Writer) error {
 			return errors.New("用法：easy-deploy admin-cert")
 		}
 		return app.WriteAdminCertificate(output)
-	case "prepare-install":
-		if len(args) != 2 {
-			return errors.New("用法：easy-deploy prepare-install <面板 IP>")
-		}
-		return app.PrepareInstall(args[1], output)
 	case "recover-user":
 		if len(args) != 2 {
 			return errors.New("用法：easy-deploy recover-user <用户名>")
 		}
 		return app.RecoverUser(args[1])
+	case "installer":
+		return runInstallerCommand(args[1:], output)
+	default:
+		return fmt.Errorf("未知命令 %q", args[0])
+	}
+}
+
+func runInstallerCommand(args []string, output io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("用法：easy-deploy installer <inspect-config|render-config-port|prepare-install>")
+	}
+	switch args[0] {
 	case "inspect-config":
 		if len(args) == 2 && args[1] == "--https-install" {
 			return nil
 		}
 		if len(args) != 1 {
-			return errors.New("用法：easy-deploy inspect-config [--https-install]")
+			return errors.New("用法：easy-deploy installer inspect-config [--https-install]")
 		}
 		return app.InspectConfig(output)
 	case "render-config-port":
 		if len(args) != 2 {
-			return errors.New("用法：easy-deploy render-config-port <端口>")
+			return errors.New("用法：easy-deploy installer render-config-port <端口>")
 		}
 		port, err := strconv.Atoi(args[1])
 		if err != nil {
 			return fmt.Errorf("无效的端口：%w", err)
 		}
 		return app.RenderConfigPort(port, output)
+	case "prepare-install":
+		if len(args) != 2 {
+			return errors.New("用法：easy-deploy installer prepare-install <面板 IP>")
+		}
+		return app.PrepareInstall(args[1], output)
 	default:
-		return fmt.Errorf("未知命令 %q", args[0])
+		return fmt.Errorf("未知的安装向导命令 %q", args[0])
 	}
 }
