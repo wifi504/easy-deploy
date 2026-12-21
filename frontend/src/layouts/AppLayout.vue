@@ -7,18 +7,21 @@
             <icon-menu />
           </template>
         </a-button>
-        <img :src="logoUrl" alt="" width="32" height="32" class="shrink-0">
-        <span class="text-base font-semibold">Easy Deploy</span>
-        <a-tag v-if="version" size="small">
-          {{ version }}
-        </a-tag>
+        <router-link
+          :to="{ name: 'dashboard' }"
+          class="flex min-h-10 min-w-0 items-center gap-2 rounded px-1 text-inherit no-underline hover:bg-[var(--color-fill-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--primary-6))]"
+          aria-label="Easy Deploy，返回 Dashboard"
+        >
+          <img :src="logoUrl" alt="" width="32" height="32" class="shrink-0">
+          <span class="text-base font-semibold">Easy Deploy</span>
+          <a-tag v-if="version" size="small">
+            {{ version }}
+          </a-tag>
+        </router-link>
       </div>
       <div class="hidden min-w-0 items-center gap-3 lg:flex">
         <theme-switcher />
-        <span class="max-w-24 truncate" :title="username">{{ username }}</span>
-        <a-button type="text" @click="$emit('logout')">
-          退出登录
-        </a-button>
+        <panel-user-menu :username="username" @logout="$emit('logout')" />
       </div>
     </header>
     <div class="flex min-h-0 min-w-0 flex-1">
@@ -41,12 +44,9 @@
         />
       </a-scrollbar>
       <template #footer>
-        <div class="flex min-w-0 items-center gap-1 text-left">
+        <div class="flex min-w-0 items-center justify-between gap-1 text-left">
           <theme-switcher position="tl" />
-          <span class="min-w-0 flex-1 truncate" :title="username">{{ username }}</span>
-          <a-button type="text" class="shrink-0" @click="$emit('logout')">
-            退出登录
-          </a-button>
+          <panel-user-menu :username="username" position="tr" @navigate="navigationOpen = false" @logout="$emit('logout')" />
         </div>
       </template>
     </a-drawer>

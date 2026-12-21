@@ -21,15 +21,22 @@
         <a-form-item v-if="setup" field="code" label="管理员初始化码" :rules="[{ required: true, message: '请输入管理员初始化码' }]">
           <a-input-password v-model="form.code" autocomplete="one-time-code" />
         </a-form-item>
-        <div v-if="setup" class="mb-5 text-sm text-[var(--color-text-2)]">
+        <a-alert v-if="setup" type="info" class="mb-5">
           <p class="m-0 mb-2">
             初始化码有效期为 15 分钟。过期后，在服务器终端运行以下命令重新生成。
           </p>
-          <code class="block break-all">sudo easy-deploy prepare-install {{ panelIP }}</code>
+          <div class="flex items-center gap-2">
+            <code class="min-w-0 flex-1 break-all">{{ renewCodeCommand }}</code>
+            <a-button type="text" size="small" html-type="button" aria-label="复制命令" title="复制命令" @click="copyRenewCodeCommand">
+              <template #icon>
+                <icon-copy />
+              </template>
+            </a-button>
+          </div>
           <p v-if="!hostIP" class="m-0 mt-2">
             请将「面板 IP」替换为安装时填写的 IP 地址。
           </p>
-        </div>
+        </a-alert>
         <a-alert v-if="error" class="mb-4" type="error">
           {{ error }}
         </a-alert>
@@ -43,8 +50,11 @@
 
 <script setup lang="ts">
 import type { User } from '@/utils/auth'
+import { Message } from '@arco-design/web-vue'
+import { IconCopy } from '@arco-design/web-vue/es/icon'
 import { reactive, ref } from 'vue'
 import { auth, AuthResponseError } from '@/utils/auth'
+import '@arco-design/web-vue/es/message/style/css.js'
 
 const props = defineProps<{ setup: boolean }>()
 const emit = defineEmits<{ loggedIn: [user: User], initialized: [] }>()
@@ -55,7 +65,7 @@ const hostIP = hostname.startsWith('[')
   : /^\d+(?:\.\d+){3}$/.test(hostname)
     ? hostname
     : ''
-const panelIP = hostIP || '面板 IP'
+const renewCodeCommand = `sudo easy-deploy prepare-install ${hostIP || '面板 IP'}`
 const form = reactive({
   username: '',
   password: '',
@@ -64,6 +74,16 @@ const form = reactive({
 })
 const busy = ref(false)
 const error = ref('')
+
+async function copyRenewCodeCommand() {
+  try {
+    await navigator.clipboard.writeText(renewCodeCommand)
+    Message.success('已复制命令')
+  }
+  catch {
+    Message.error('剪贴板不可用，请手动复制')
+  }
+}
 
 async function submit() {
   if (busy.value)

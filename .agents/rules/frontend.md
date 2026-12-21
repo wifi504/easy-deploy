@@ -7,6 +7,8 @@
 - 页面统一使用 `src/layouts/` 下的公共 Layout，由 Layout 按视口分配页头、侧栏和内容区空间。
 - 内容超出可用空间时，在对应区域使用 Arco 原生 `<a-scrollbar>`，滚动留在区域内部。
 - 二次确认弹窗的正文至少用一句话说明用户要确认的操作及其结果。
+- 卡片操作区和表格操作列统一使用带图标和文字的 Arco Button，设置 `type="secondary"`、`size="mini"`，并按操作语义选择 `status`：常规用 `normal`，正向用 `success`，需谨慎用 `warning`，危险用 `danger`。
+- 页面和卡片标题栏的工具按钮（如刷新、新增）使用带图标和文字的 Arco Button，便于与静态状态标签区分。
 - 模板中的共用布局和组件由 `unplugin-vue-components` 自动导入，Arco 的 `a-` 组件及其样式由 `ArcoResolver` 按需导入。脚本中使用的 Arco API 显式导入。生成的 `src/components.d.ts` 由 Git 忽略，干净检出时先构建再检查类型。
 - 开发 Arco 页面或组件时使用 [官方 Arco Design Vue Skill](../skills/arco-design-vue/SKILL.md)，按需查阅对应组件的参考文档。引入方式按本项目的自动导入约定执行。
 - 用 `pnpm lint` 检查 Antfu 代码风格，`pnpm lint:fix` 自动整理，`pnpm typecheck` 检查类型，`pnpm build` 生成产物。

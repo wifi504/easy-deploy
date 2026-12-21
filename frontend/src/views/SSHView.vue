@@ -2,9 +2,12 @@
   <div class="mx-auto grid w-full max-w-5xl min-w-0 grid-cols-1 gap-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 min-w-0 text-xl font-semibold sm:text-2xl">
-        SSH / 系统账号管理
+        SSH / 系统用户管理
       </h1>
       <a-button :loading="loading" @click="load">
+        <template #icon>
+          <icon-refresh />
+        </template>
         刷新
       </a-button>
     </div>
@@ -54,10 +57,13 @@
           </template>
         </div>
       </a-card>
-      <a-card title="本机账号">
+      <a-card title="系统用户">
         <template #extra>
           <a-button type="primary" @click="openCreate">
-            新增用户
+            <template #icon>
+              <icon-plus />
+            </template>
+            新增系统用户
           </a-button>
         </template>
         <a-scrollbar outer-class="hidden @min-[60rem]:block" class="overflow-auto">
@@ -93,22 +99,33 @@
               </a-table-column>
               <a-table-column title="操作" :width="240">
                 <template #cell="{ record }">
-                  <a-button type="text" size="small" @click="editPassword(record.name)">
-                    设置密码
-                  </a-button>
-                  <a-button type="text" size="small" @click="showKeys(record.name)">
-                    管理公钥
-                  </a-button>
-                  <a-button v-if="record.uid !== 0 && record.name !== 'root'" type="text" size="small" status="danger" @click="openDelete(record)">
-                    删除
-                  </a-button>
+                  <div class="flex flex-wrap items-center gap-1">
+                    <a-button type="secondary" size="mini" @click="editPassword(record.name)">
+                      <template #icon>
+                        <icon-lock />
+                      </template>
+                      设置密码
+                    </a-button>
+                    <a-button type="secondary" size="mini" @click="showKeys(record.name)">
+                      <template #icon>
+                        <icon-safe />
+                      </template>
+                      管理公钥
+                    </a-button>
+                    <a-button v-if="record.uid !== 0 && record.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(record)">
+                      <template #icon>
+                        <icon-delete />
+                      </template>
+                      删除
+                    </a-button>
+                  </div>
                 </template>
               </a-table-column>
             </template>
           </a-table>
         </a-scrollbar>
         <div class="grid gap-3 @min-[38rem]:grid-cols-2 @min-[60rem]:hidden">
-          <a-empty v-if="!state.ssh.accounts?.length" description="暂无本机账号" />
+          <a-empty v-if="!state.ssh.accounts?.length" description="暂无系统用户" />
           <article v-for="user in state.ssh.accounts" :key="user.name" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
             <header class="flex flex-wrap items-baseline justify-between gap-2">
               <h2 class="m-0 min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
@@ -155,14 +172,23 @@
                 </dd>
               </div>
             </dl>
-            <div class="mt-3 flex flex-wrap items-center gap-x-1 border-0 border-t border-solid border-divider pt-2">
-              <a-button type="text" size="small" @click="editPassword(user.name)">
+            <div class="mt-3 flex flex-wrap items-center gap-1 border-0 border-t border-solid border-divider pt-2">
+              <a-button type="secondary" size="mini" @click="editPassword(user.name)">
+                <template #icon>
+                  <icon-lock />
+                </template>
                 设置密码
               </a-button>
-              <a-button type="text" size="small" @click="showKeys(user.name)">
+              <a-button type="secondary" size="mini" @click="showKeys(user.name)">
+                <template #icon>
+                  <icon-safe />
+                </template>
                 管理公钥
               </a-button>
-              <a-button v-if="user.uid !== 0 && user.name !== 'root'" type="text" size="small" status="danger" @click="openDelete(user)">
+              <a-button v-if="user.uid !== 0 && user.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(user)">
+                <template #icon>
+                  <icon-delete />
+                </template>
                 删除
               </a-button>
             </div>
@@ -190,7 +216,7 @@
         </a-button>
       </div>
     </a-modal>
-    <a-modal v-model:visible="createDialog" width="min(520px, calc(100vw - 24px))" title="新增本机用户" ok-text="创建用户" :ok-loading="saving" @before-ok="saveCreate">
+    <a-modal v-model:visible="createDialog" width="min(520px, calc(100vw - 24px))" title="新增系统用户" ok-text="创建用户" :ok-loading="saving" @before-ok="saveCreate">
       <a-form :model="newAccount" layout="vertical">
         <a-form-item label="用户名">
           <a-input v-model="newAccount.name" :max-length="32" autocomplete="off" />
@@ -213,10 +239,10 @@
         {{ actionError }}
       </a-alert>
     </a-modal>
-    <a-modal v-model:visible="deleteDialog" width="min(520px, calc(100vw - 24px))" title="删除本机用户" ok-text="删除用户" :ok-button-props="{ status: 'danger', disabled: deletion.nameConfirmation !== deleteTarget?.name }" :ok-loading="saving" @before-ok="saveDelete">
+    <a-modal v-model:visible="deleteDialog" width="min(520px, calc(100vw - 24px))" title="删除系统用户" ok-text="删除用户" :ok-button-props="{ status: 'danger', disabled: deletion.nameConfirmation !== deleteTarget?.name }" :ok-loading="saving" @before-ok="saveDelete">
       <template v-if="deleteTarget">
         <p class="mt-0">
-          删除 {{ deleteTarget.name }}（UID {{ deleteTarget.uid }}）后，该账号将无法再登录主机。
+          删除 {{ deleteTarget.name }}（UID {{ deleteTarget.uid }}）后，该用户将无法再登录主机。
         </p>
         <p class="break-all">
           家目录 <code>{{ deleteTarget.home }}</code>
@@ -225,7 +251,7 @@
           同时删除家目录
         </a-checkbox>
         <a-alert v-if="deletion.removeHome" type="warning" class="my-3">
-          将删除 {{ deleteTarget.home }} 及其中的文件。系统也可能清理该账号的本地邮件。
+          将删除 {{ deleteTarget.home }} 及其中的文件。系统也可能清理该用户的本地邮件。
         </a-alert>
         <a-form :model="deletion" layout="vertical" class="mt-4">
           <a-form-item :label="`输入 ${deleteTarget.name} 确认删除`">
@@ -342,7 +368,7 @@
 <script setup lang="ts">
 import type { PublicKey, SSHStatus, SystemAccount } from '@/utils/ssh'
 import { Message } from '@arco-design/web-vue'
-import { IconCopy, IconSettings } from '@arco-design/web-vue/es/icon'
+import { IconCopy, IconDelete, IconLock, IconPlus, IconRefresh, IconSafe, IconSettings } from '@arco-design/web-vue/es/icon'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ssh } from '@/utils/ssh'
 import '@arco-design/web-vue/es/message/style/css.js'
