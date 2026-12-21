@@ -13,7 +13,7 @@
         <slot name="cards" />
       </a-spin>
     </div>
-    <footer v-if="total > 0 || canNavigate || showPageSize" class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+    <footer v-if="!initialLoading && (total > 0 || canNavigate || showPageSize)" class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
       <span v-if="total > 0" aria-live="polite" class="text-[var(--color-text-2)] tabular-nums">
         共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页
       </span>

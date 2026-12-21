@@ -4,22 +4,12 @@
       <h1 class="m-0 text-2xl font-semibold">
         防火墙管理
       </h1>
-      <div class="flex flex-wrap gap-2">
-        <disabled-action-hint v-if="ufwActive" :reason="trialLockReason">
-          <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" :disabled="loading || !!trial" @click="openRuleForm('add')">
-            <template #icon>
-              <icon-plus />
-            </template>
-            新增规则
-          </a-button>
-        </disabled-action-hint>
-        <a-button :loading="loading" @click="load(result.page)">
-          <template #icon>
-            <icon-refresh />
-          </template>
-          刷新
-        </a-button>
-      </div>
+      <a-button :loading="loading" @click="load(result.page)">
+        <template #icon>
+          <icon-refresh />
+        </template>
+        刷新
+      </a-button>
     </header>
     <a-alert v-if="error" type="error">
       {{ error }}
@@ -104,14 +94,6 @@
                   默认策略
                 </a-button>
               </disabled-action-hint>
-              <disabled-action-hint :reason="trialLockReason">
-                <a-button :class="{ 'pointer-events-none': !!trial }" type="secondary" size="mini" :disabled="!!trial" @click="openRuleForm('add', 'firewalld')">
-                  <template #icon>
-                    <icon-plus />
-                  </template>
-                  新增规则
-                </a-button>
-              </disabled-action-hint>
             </template>
             <disabled-action-hint v-else :reason="trialLockReason">
               <a-button :class="{ 'pointer-events-none': !!trial }" type="secondary" size="mini" :disabled="!!trial" @click="openRuleForm('initialize', 'firewalld')">
@@ -155,14 +137,6 @@
             默认策略
           </a-button>
         </disabled-action-hint>
-        <disabled-action-hint :reason="trialLockReason">
-          <a-button :class="{ 'pointer-events-none': !!trial }" type="secondary" size="mini" :disabled="!!trial" @click="openRuleForm('add', native.engine)">
-            <template #icon>
-              <icon-plus />
-            </template>
-            新增规则
-          </a-button>
-        </disabled-action-hint>
       </div>
     </a-card>
     <disabled-action-hint v-else-if="native?.available?.length && !canManage" :reason="trialLockReason">
@@ -182,10 +156,35 @@
     </a-alert>
     <a-card v-if="!error" :body-style="{ padding: 0 }">
       <a-tabs :active-key="direction" @change="changeDirection">
+        <template #extra>
+          <div v-if="ruleBackends.length" class="mr-4 shrink-0">
+            <disabled-action-hint :reason="trialLockReason">
+              <a-dropdown v-if="ruleBackends.length > 1" trigger="click" position="br" popup-container="body" @select="selectRuleBackend">
+                <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial">
+                  <template #icon>
+                    <icon-plus />
+                  </template>
+                  新增规则
+                </a-button>
+                <template #content>
+                  <a-doption v-for="backend in ruleBackends" :key="backend" :value="backend">
+                    {{ backend }}
+                  </a-doption>
+                </template>
+              </a-dropdown>
+              <a-button v-else :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial" @click="selectRuleBackend(ruleBackends[0])">
+                <template #icon>
+                  <icon-plus />
+                </template>
+                新增规则
+              </a-button>
+            </disabled-action-hint>
+          </div>
+        </template>
         <a-tab-pane v-for="tab in ruleTabs" :key="tab.key" :title="tab.title">
-          <responsive-management-list v-if="tab.key === direction" class="px-4 pb-4" wide :loading="loading" :initial-loading="initialLoading" :card-skeleton-widths="['35%', '52%', '45%']" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+          <responsive-management-list v-if="tab.key === direction" class="px-4 pb-4" wide :loading="loading" :initial-loading="initialLoading || directionLoading" :card-skeleton-widths="['35%', '52%', '45%']" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
             <template #table>
-              <a-table :data="visibleRules" :loading="loading || initialLoading" :pagination="false" row-key="id">
+              <a-table :data="visibleRules" :loading="loading || initialLoading || directionLoading" :pagination="false" row-key="id">
                 <template #columns>
                   <a-table-column title="规则视图" :width="180">
                     <template #cell="{ record }">
@@ -250,7 +249,7 @@
             </template>
             <template #cards>
               <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
-                <a-empty v-if="!loading && !visibleRules.length" class="col-span-full" description="未读到此方向的规则" />
+                <a-empty v-if="!visibleRules.length" class="col-span-full" description="未读到此方向的规则" />
                 <article v-for="rule in visibleRules" :key="rule.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
                   <header class="flex flex-wrap items-center gap-2">
                     <h2 class="m-0 text-sm font-semibold">
@@ -410,6 +409,16 @@ const native = ref<NativeFirewall>()
 const initialPorts = ref<number[]>([])
 const previousRule = ref<FirewallRuleInput>()
 const ufwActive = computed(() => canManage.value && backends.value.some(backend => backend.name === 'UFW' && backend.runtime === 'active'))
+const ruleBackends = computed(() => {
+  const available: FirewallEngine[] = []
+  if (ufwActive.value)
+    available.push('UFW')
+  if (canManageFirewalld.value && backends.value.some(backend => backend.name === 'firewalld' && backend.runtime === 'active'))
+    available.push('firewalld')
+  if (native.value?.engine)
+    available.push(native.value.engine)
+  return available
+})
 const trial = ref<FirewallTrial>()
 const trialLockReason = computed(() => trial.value ? '请先确认或回退当前试用变更，再修改防火墙。' : undefined)
 const resolving = ref(false)
@@ -462,7 +471,8 @@ const actionLabels: Record<string, string> = {
 }
 
 const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage(async (page, size) => readFirewallRules(direction.value, page, size))
-const visibleRules = computed(() => loadedDirection.value === direction.value
+const directionLoading = computed(() => loadedDirection.value !== direction.value)
+const visibleRules = computed(() => !directionLoading.value
   ? result.value.items
   : [])
 let requestID = 0
@@ -505,6 +515,12 @@ function changeDirection(value: string | number) {
     direction.value = value
     void load(1)
   }
+}
+
+function selectRuleBackend(value: unknown) {
+  const backend = ruleBackends.value.find(candidate => candidate === value)
+  if (backend !== undefined)
+    openRuleForm('add', backend)
 }
 
 function openRuleForm(value: FirewallOperation, backend: FirewallEngine | 'nf_tables' = 'UFW', previous?: FirewallRuleInput) {
