@@ -14,9 +14,9 @@
     <a-alert v-if="loadError" type="error">
       {{ loadError }}
     </a-alert>
-    <responsive-management-list :loading="loading" :page="result.page" :page-size="pageSize" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+    <responsive-management-list :loading="loading" :initial-loading="initialLoading" :card-skeleton-widths="['44%', '32%', '60%']" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
       <template #table>
-        <a-table class="min-w-[38rem]" :data="result.items" :loading="loading" :pagination="false" row-key="id">
+        <a-table class="min-w-[38rem]" :data="result.items" :loading="loading || initialLoading" :pagination="false" row-key="id">
           <template #columns>
             <a-table-column title="用户名" data-index="username" />
             <a-table-column title="状态">
@@ -113,7 +113,7 @@ import { panel, panelTime } from '@/utils/panel'
 import '@arco-design/web-vue/es/message/style/css.js'
 
 const emit = defineEmits<{ sessionChanged: [] }>()
-const { result, pageSize, loading, loadPage } = useManagementPage(panel.users)
+const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage(panel.users)
 const currentUserId = ref<number>()
 const loadError = ref('')
 const visible = ref(false)

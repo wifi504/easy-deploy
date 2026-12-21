@@ -66,12 +66,12 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 		if !ok {
 			return
 		}
-		users, err := management.ListSSHAccounts(c.Request.Context(), pageSize, offset)
+		users, total, err := management.ListSSHAccounts(c.Request.Context(), pageSize, offset)
 		if err != nil {
 			authError(c, err)
 			return
 		}
-		writeManagementPage(c, page, pageSize, users)
+		writeManagementPage(c, page, pageSize, total, users)
 	})
 	group.POST("/users", func(c *gin.Context) {
 		var input management.NewAccount
@@ -80,7 +80,7 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 			c.JSON(http.StatusBadRequest, gin.H{"error": "请求格式无效"})
 			return
 		}
-		finishAudit, ok := beginSSHAudit(c, store, auth.AuditSystemUser, input.Name, "system-user-create", "新增系统用户")
+		finishAudit, ok := beginHostAudit(c, store, auth.AuditSystemUser, input.Name, "system-user-create", "新增系统用户")
 		if !ok {
 			return
 		}
@@ -107,7 +107,7 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 		}
 		user := c.MustGet("panelUser").(*auth.User)
 		if action, detail := sshAccountAudit(operation, input); action != "" {
-			finishAudit, ok := beginSSHAudit(c, store, auth.AuditSystemUser, c.Param("name"), action, detail)
+			finishAudit, ok := beginHostAudit(c, store, auth.AuditSystemUser, c.Param("name"), action, detail)
 			if !ok {
 				return
 			}
@@ -219,7 +219,7 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 			c.Status(http.StatusNotFound)
 			return
 		}
-		finishAudit, ok := beginSSHAudit(c, store, auth.AuditSSHConfig, "OpenSSH", "ssh-policy-"+operation, detail)
+		finishAudit, ok := beginHostAudit(c, store, auth.AuditSSHConfig, "OpenSSH", "ssh-policy-"+operation, detail)
 		if !ok {
 			return
 		}

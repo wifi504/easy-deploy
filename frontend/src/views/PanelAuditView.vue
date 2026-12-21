@@ -14,9 +14,9 @@
     <a-alert v-if="error" type="error">
       {{ error }}
     </a-alert>
-    <responsive-management-list :loading="loading" :page="result.page" :page-size="pageSize" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+    <responsive-management-list :loading="loading" :initial-loading="initialLoading" single-column :card-skeleton-widths="['50%', '36%', '62%', '48%']" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
       <template #table>
-        <a-table class="min-w-[50rem]" :data="result.items" :loading="loading" :pagination="false" row-key="id">
+        <a-table class="min-w-[50rem]" :data="result.items" :loading="loading || initialLoading" :pagination="false" row-key="id">
           <template #columns>
             <a-table-column title="时间" :width="180">
               <template #cell="{ record }">
@@ -104,23 +104,33 @@ const domains: Record<string, { label: string, color: string }> = {
   'panel-user': { label: '面板用户', color: 'blue' },
   'system-user': { label: '系统用户', color: 'purple' },
   'ssh-config': { label: 'SSH 配置', color: 'cyan' },
+  'firewall': { label: '防火墙', color: 'arcoblue' },
 }
 const actionLabels: Record<string, string> = {
   'create': '新增',
   'update': '编辑',
   'delete': '删除',
   'recover': '终端恢复',
-  'ssh-policy-apply': '试用 SSH 配置',
+  'ssh-policy-apply': '试用变更 · SSH',
   'ssh-policy-confirm': '确认 SSH 配置',
   'ssh-policy-rollback': '回退 SSH 配置',
   'system-password': '设置系统密码',
   'ssh-key-add': '添加公钥',
   'ssh-key-remove': '删除公钥',
+  'firewall-rule-add': '添加防火墙规则',
+  'firewall-rule-edit': '编辑防火墙规则',
+  'firewall-rule-delete': '删除防火墙规则',
+  'firewall-enable': '启用防火墙',
+  'firewall-disable': '停用防火墙',
+  'firewall-initialize': '初始化防火墙',
+  'firewall-policy': '修改防火墙默认策略',
+  'firewall-confirm': '确认防火墙变更',
+  'firewall-rollback': '回退防火墙变更',
   'system-user-create': '新增系统用户',
   'system-user-delete': '删除系统用户',
   'system-sudo': '变更 Sudo',
 }
-const { result, pageSize, loading, loadPage } = useManagementPage(panel.audit)
+const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage(panel.audit)
 const error = ref('')
 
 async function load(target: number, size?: ManagementPageSize) {

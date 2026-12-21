@@ -27,7 +27,7 @@ async function request(path: string, method = 'GET', credentials?: Credentials) 
   })
   if (!response.ok) {
     const problem = await response.json().catch(() => null)
-    throw new AuthResponseError(response.status, problem?.error ?? '认证请求失败，请确认后端已更新并运行。')
+    throw new AuthResponseError(response.status, problem?.error ?? '认证请求失败，请重试。')
   }
   return response
 }

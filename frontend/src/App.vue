@@ -40,7 +40,7 @@ async function loadStatus() {
     version.value = status.version
   }
   catch {
-    error.value = '无法读取登录状态，请确认后端已更新并运行。'
+    error.value = '无法读取登录状态，请检查服务是否正在运行。'
   }
   finally {
     loading.value = false

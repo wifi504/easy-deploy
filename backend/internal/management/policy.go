@@ -60,7 +60,7 @@ func (m *PolicyManager) Apply(ctx context.Context, policy Policy) (time.Time, er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if change, err := m.read(); err != nil || !change.Deadline.IsZero() {
-		return time.Time{}, errors.New("已有待确认的 SSH 变更")
+		return time.Time{}, errors.New("请先确认或回退当前 SSH 试用变更")
 	}
 	if policy.RootLogin != "" && policy.RootLogin != "no" && policy.RootLogin != "prohibit-password" && policy.RootLogin != "yes" {
 		return time.Time{}, errors.New("无效的 root SSH 策略")
@@ -207,7 +207,7 @@ func (m *PolicyManager) Finish(ctx context.Context, keep bool) error {
 	defer m.mu.Unlock()
 	change, err := m.read()
 	if err != nil || change.Deadline.IsZero() {
-		return errors.New("没有待确认的 SSH 变更")
+		return errors.New("没有待确认的 SSH 试用变更")
 	}
 	if !keep || !time.Now().Before(change.Deadline) {
 		return m.rollback(ctx, change)

@@ -14,24 +14,38 @@
     <a-alert v-if="error" type="error">
       {{ error }}
     </a-alert>
-    <template v-else-if="state?.ssh?.available">
-      <a-card title="OpenSSH 状态">
+    <template v-else-if="!state || state.ssh?.available">
+      <configuration-trial-card
+        v-if="state?.pendingUntil"
+        title="试用变更 · SSH"
+        :deadline="state.pendingUntil"
+        guidance="请从另一终端验证新的 SSH 连接。"
+        @confirm="openPolicy('confirm')"
+        @rollback="openPolicy('rollback')"
+      />
+      <a-card title="OpenSSH 状态" :aria-busy="!state || loading">
         <dl class="m-0 grid grid-cols-1 gap-3 @min-[24rem]:grid-cols-2 @min-[44rem]:grid-cols-3">
+          <template v-if="!state">
+            <card-skeleton v-for="index in 6" :key="index" class="min-h-[84px] bg-canvas" />
+          </template>
           <div v-for="item in statusItems" :key="item.label" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
             <dt class="flex min-h-6 items-center justify-between gap-2 text-sm text-[var(--color-text-2)]">
               {{ item.label }}
-              <a-tooltip v-if="item.key !== 'service' && item.key !== 'socket'" :content="`设置${item.label}`">
-                <a-button type="text" size="mini" :aria-label="`设置${item.label}`" @click="openSetting(item.key)">
-                  <template #icon>
-                    <icon-settings />
-                  </template>
-                </a-button>
+              <a-tooltip
+                v-if="item.key !== 'service' && item.key !== 'socket'"
+                :content="state?.pendingUntil ? '请先确认或回退当前试用变更，再修改 SSH 设置。' : `设置${item.label}`"
+              >
+                <span class="inline-flex" :tabindex="state?.pendingUntil ? 0 : undefined">
+                  <a-button type="text" size="mini" :aria-label="`设置${item.label}`" :disabled="!!state?.pendingUntil" :class="{ 'pointer-events-none': !!state?.pendingUntil }" @click="openSetting(item.key)">
+                    <template #icon>
+                      <icon-settings />
+                    </template>
+                  </a-button>
+                </span>
               </a-tooltip>
             </dt>
             <dd class="m-0 mt-2 flex flex-wrap items-center gap-2">
-              <a-tag v-if="item.color" :color="item.color">
-                {{ item.value }}
-              </a-tag>
+              <status-indicator v-if="item.color" :tone="item.color" :label="item.value" />
               <span v-else class="font-semibold">{{ item.value }}</span>
               <span v-if="item.detail" class="break-all font-mono text-xs text-[var(--color-text-2)]">
                 {{ item.detail }}
@@ -39,27 +53,16 @@
             </dd>
           </div>
         </dl>
-        <a-alert v-if="state.ssh.configError" class="mt-4" type="error">
+        <a-alert v-if="state?.ssh?.configError" class="mt-4" type="error">
           {{ state.ssh.configError }}
         </a-alert>
-        <a-alert v-else-if="state.ssh.configNotice" class="mt-4" type="info">
+        <a-alert v-else-if="state?.ssh?.configNotice" class="mt-4" type="info">
           {{ state.ssh.configNotice }}
         </a-alert>
-        <div v-if="state.pendingUntil" class="mt-4 flex flex-wrap items-center gap-3">
-          <template v-if="state.pendingUntil">
-            <span>请从另一终端验证新 SSH 连接。待确认至 {{ new Date(state.pendingUntil).toLocaleTimeString() }}。</span>
-            <a-button type="primary" @click="openPolicy('confirm')">
-              已验证新登录
-            </a-button>
-            <a-button status="danger" @click="openPolicy('rollback')">
-              回退
-            </a-button>
-          </template>
-        </div>
       </a-card>
       <a-card title="系统用户">
         <template #extra>
-          <a-button type="primary" @click="openCreate">
+          <a-button type="primary" :disabled="!state" @click="openCreate">
             <template #icon>
               <icon-plus />
             </template>
@@ -69,25 +72,21 @@
         <a-alert v-if="usersError" type="error" class="mb-3">
           {{ usersError }}
         </a-alert>
-        <responsive-management-list wide :loading="loading || usersLoading" :page="userPage.page" :page-size="userPageSize" :has-next="userPage.hasNext" @page-change="loadUsers" @page-size-change="loadUsers(1, $event)">
+        <responsive-management-list wide :loading="loading || usersLoading" :initial-loading="usersInitialLoading" :card-skeleton-widths="['30%', '44%', '56%', '42%', '32%']" card-skeleton-class="min-h-[215px]" :page="userPage.page" :page-size="userPageSize" :total="userPage.total" :total-pages="userPage.totalPages" :has-next="userPage.hasNext" @page-change="loadUsers" @page-size-change="loadUsers(1, $event)">
           <template #table>
-            <a-table class="min-w-[56rem]" :data="userPage.items" :loading="loading || usersLoading" :pagination="false" row-key="name">
+            <a-table class="min-w-[56rem]" :data="userPage.items" :loading="loading || usersLoading || usersInitialLoading" :pagination="false" row-key="name">
               <template #columns>
                 <a-table-column title="用户名" data-index="name" />
                 <a-table-column title="UID" data-index="uid" />
                 <a-table-column title="家目录" data-index="home" />
                 <a-table-column title="系统密码" :width="100">
                   <template #cell="{ record }">
-                    <a-tag :color="credentialColor(record.passwordStatus)">
-                      {{ credentialLabel(record.passwordStatus) }}
-                    </a-tag>
+                    <status-indicator :tone="credentialColor(record.passwordStatus)" :label="credentialLabel(record.passwordStatus)" />
                   </template>
                 </a-table-column>
                 <a-table-column title="SSH 公钥" :width="100">
                   <template #cell="{ record }">
-                    <a-tag :color="credentialColor(record.publicKeyStatus)">
-                      {{ credentialLabel(record.publicKeyStatus) }}
-                    </a-tag>
+                    <status-indicator :tone="credentialColor(record.publicKeyStatus)" :label="credentialLabel(record.publicKeyStatus)" />
                   </template>
                 </a-table-column>
                 <a-table-column title="启用 Sudo" :width="110">
@@ -147,9 +146,7 @@
                       系统密码
                     </dt>
                     <dd class="m-0">
-                      <a-tag :color="credentialColor(user.passwordStatus)">
-                        {{ credentialLabel(user.passwordStatus) }}
-                      </a-tag>
+                      <status-indicator :tone="credentialColor(user.passwordStatus)" :label="credentialLabel(user.passwordStatus)" />
                     </dd>
                   </div>
                   <div>
@@ -157,9 +154,7 @@
                       SSH 公钥
                     </dt>
                     <dd class="m-0">
-                      <a-tag :color="credentialColor(user.publicKeyStatus)">
-                        {{ credentialLabel(user.publicKeyStatus) }}
-                      </a-tag>
+                      <status-indicator :tone="credentialColor(user.publicKeyStatus)" :label="credentialLabel(user.publicKeyStatus)" />
                     </dd>
                   </div>
                   <div class="col-span-2 flex items-center justify-between gap-2">
@@ -322,7 +317,7 @@
         {{ actionError }}
       </a-alert>
     </a-modal>
-    <a-modal v-model:visible="policyDialog" width="min(520px, calc(100vw - 24px))" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : undefined" :ok-loading="saving" @before-ok="savePolicy">
+    <a-modal v-model:visible="policyDialog" width="min(520px, calc(100vw - 24px))" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : policyButtonLabels[policyAction]" :ok-loading="saving" @before-ok="savePolicy">
       <a-alert v-if="policyBlocked" type="info">
         {{ policyBlocked }}
       </a-alert>
@@ -360,9 +355,9 @@
               </a-option>
             </a-select>
           </a-form-item>
-          <a-alert class="mb-4" type="warning">
-            {{ policyForm.port ? `端口将立即切换：${state?.ssh?.ports?.join(', ')} → ${policyForm.port}。请先放行新端口；现有会话可能中断。新连接验证后请在网页确认，否则会回退。` : '应用后请使用新的 SSH 连接验证，否则会回退。' }}
-          </a-alert>
+          <p class="m-0 text-sm text-[var(--color-text-2)]">
+            {{ policyForm.port ? `端口将立即切换：${state?.ssh?.ports?.join(', ')} → ${policyForm.port}。请先放行新端口；现有会话可能中断。试用变更后，请验证新连接并确认保留。超时会自动回退。` : '试用变更后，请验证新的 SSH 连接并确认保留。超时会自动回退。' }}
+          </p>
         </template>
       </a-form>
       <a-alert v-if="actionError" type="error">
@@ -383,7 +378,10 @@ import { ssh } from '@/utils/ssh'
 import '@arco-design/web-vue/es/message/style/css.js'
 
 const state = ref<SSHStatus>()
-function serviceStatus(value: string) {
+type StatusColor = 'green' | 'orange' | 'blue' | 'red' | 'gray'
+interface StatusValue { value: string, color: StatusColor }
+
+function serviceStatus(value: string): StatusValue {
   if (value === 'active')
     return { value: '运行中', color: 'green' }
   if (value === 'failed')
@@ -393,7 +391,7 @@ function serviceStatus(value: string) {
   return { value: value || '未识别', color: 'gray' }
 }
 
-function authStatus(value: string) {
+function authStatus(value: string): StatusValue {
   if (value === 'yes')
     return { value: '已启用', color: 'green' }
   if (value === 'no')
@@ -410,7 +408,7 @@ const settingLabels = {
   publicKeyAuth: '公钥认证',
 }
 type Setting = Exclude<keyof typeof settingLabels, 'service' | 'socket'>
-const statusItems = computed<{ key: keyof typeof settingLabels, label: string, value: string, color?: string, detail?: string }[]>(() => {
+const statusItems = computed<{ key: keyof typeof settingLabels, label: string, value: string, color?: StatusColor, detail?: string }[]>(() => {
   const status = state.value?.ssh
   if (!status)
     return []
@@ -420,7 +418,7 @@ const statusItems = computed<{ key: keyof typeof settingLabels, label: string, v
     'without-password': { value: '禁用密码直接登录', color: 'blue' },
     'forced-commands-only': { value: '仅限强制命令', color: 'blue' },
     'yes': { value: '允许直接登录', color: 'orange' },
-  }
+  } satisfies Record<string, StatusValue>
   return [
     {
       key: 'service',
@@ -476,7 +474,7 @@ function credentialLabel(status: string | undefined) {
   return '未知'
 }
 
-function credentialColor(status: string | undefined) {
+function credentialColor(status: string | undefined): StatusColor {
   if (status === 'set')
     return 'green'
   if (status === 'unset')
@@ -492,11 +490,12 @@ const keysError = ref('')
 const actionError = ref('')
 const loading = ref(false)
 const usersError = ref('')
-const { result: userPage, pageSize: userPageSize, loading: usersLoading, loadPage: loadUserPage } = useManagementPage(ssh.users)
+const { result: userPage, pageSize: userPageSize, loading: usersLoading, initialLoading: usersInitialLoading, loadPage: loadUserPage } = useManagementPage(ssh.users)
 const saving = ref(false)
 const dialog = ref(false)
 const policyDialog = ref(false)
 const policyAction = ref<'apply' | 'confirm' | 'rollback'>('apply')
+const policyButtonLabels = { apply: '试用变更', confirm: '确认保留', rollback: '立即回退' }
 const policyTitles = {
   apply: '修改 SSH 登录策略和端口',
   confirm: '确认新 SSH 连接',
@@ -508,7 +507,7 @@ const policyBlocked = computed(() => {
   if (policyAction.value === 'confirm' || policyAction.value === 'rollback')
     return ''
   if (state.value?.pendingUntil)
-    return '请先确认或回退当前待验证的变更。'
+    return '请先确认或回退当前试用变更。'
   if (status?.socketState === 'active' && setting.value === 'port')
     return ''
   if (!status?.unit)

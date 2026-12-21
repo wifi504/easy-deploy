@@ -53,6 +53,7 @@ const (
 	AuditPanelUser  AuditDomain = "panel-user"
 	AuditSystemUser AuditDomain = "system-user"
 	AuditSSHConfig  AuditDomain = "ssh-config"
+	AuditFirewall   AuditDomain = "firewall"
 )
 
 func migratePanelUsers(db *sql.DB) error {
@@ -119,6 +120,18 @@ func (s *Store) PanelUsers(ctx context.Context, limit, offset int) ([]PanelUser,
 		users = append(users, user)
 	}
 	return users, rows.Err()
+}
+
+func (s *Store) PanelUserCount(ctx context.Context) (int, error) {
+	var total int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&total)
+	return total, err
+}
+
+func (s *Store) PanelAuditCount(ctx context.Context) (int, error) {
+	var total int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM panel_audit`).Scan(&total)
+	return total, err
 }
 
 func (s *Store) CreatePanelUser(ctx context.Context, actor User, username, password string) error {

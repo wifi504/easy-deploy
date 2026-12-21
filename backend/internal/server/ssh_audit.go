@@ -12,7 +12,7 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 )
 
-func beginSSHAudit(c *gin.Context, store *auth.Store, domain auth.AuditDomain, target, action, detail string) (func(), bool) {
+func beginHostAudit(c *gin.Context, store *auth.Store, domain auth.AuditDomain, target, action, detail string) (func(), bool) {
 	actor := c.MustGet("panelUser").(*auth.User)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	id, err := store.BeginHostAudit(ctx, *actor, domain, target, action, detail)
@@ -33,7 +33,7 @@ func beginSSHAudit(c *gin.Context, store *auth.Store, domain auth.AuditDomain, t
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
 		defer cancel()
 		if err := store.FinishHostAudit(ctx, id, detail+result); err != nil {
-			logging.AppSSH.Error("更新 SSH 审计事件 %d 的结果失败：%v", id, err)
+			logging.AppServer.Error("更新主机审计事件 %d 的结果失败：%v", id, err)
 		}
 	}, true
 }

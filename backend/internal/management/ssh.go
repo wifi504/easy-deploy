@@ -123,23 +123,24 @@ func lookupAccount(name string) (Account, error) {
 	return Account{}, errors.New("该用户不是受支持的本地登录账号")
 }
 
-func ListSSHAccounts(ctx context.Context, pageSize, offset int) ([]Account, error) {
+func ListSSHAccounts(ctx context.Context, pageSize, offset int) ([]Account, int, error) {
 	if runtime.GOOS != "linux" {
-		return []Account{}, nil
+		return []Account{}, 0, nil
 	}
 	sshd, err := findSSHD()
 	if err != nil {
-		return []Account{}, nil
+		return []Account{}, 0, nil
 	}
 	accounts, err := localAccounts()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	slices.SortFunc(accounts, func(a, b Account) int {
 		return cmp.Or(cmp.Compare(a.UID, b.UID), cmp.Compare(a.Name, b.Name))
 	})
-	if offset >= len(accounts) {
-		return []Account{}, nil
+	total := len(accounts)
+	if offset >= total {
+		return []Account{}, total, nil
 	}
 	accounts = accounts[offset:]
 	count := min(len(accounts), pageSize+1)
@@ -147,7 +148,7 @@ func ListSSHAccounts(ctx context.Context, pageSize, offset int) ([]Account, erro
 	visible := accounts[:min(count, pageSize)]
 	inspectAccountCredentials(ctx, sshd, visible)
 	inspectSudo(visible)
-	return accounts[:count], nil
+	return accounts[:count], total, nil
 }
 
 func InspectSSH(ctx context.Context) (SSHStatus, error) {

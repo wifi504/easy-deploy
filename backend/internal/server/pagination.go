@@ -23,10 +23,18 @@ func managementPage(c *gin.Context) (page, pageSize, offset int, ok bool) {
 	return page, pageSize, (page - 1) * pageSize, true
 }
 
-func writeManagementPage[T any](c *gin.Context, page, pageSize int, items []T) {
+func writeManagementPage[T any](c *gin.Context, page, pageSize, total int, items []T) {
+	c.JSON(http.StatusOK, managementPageResult(page, pageSize, total, items))
+}
+
+func managementPageResult[T any](page, pageSize, total int, items []T) gin.H {
 	hasNext := len(items) > pageSize
 	if hasNext {
 		items = items[:pageSize]
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items, "page": page, "pageSize": pageSize, "hasNext": hasNext})
+	pages := total / pageSize
+	if total%pageSize != 0 {
+		pages++
+	}
+	return gin.H{"items": items, "page": page, "pageSize": pageSize, "hasNext": hasNext, "total": total, "totalPages": pages}
 }

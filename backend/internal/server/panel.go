@@ -43,7 +43,12 @@ func registerPanel(api *gin.RouterGroup, store *auth.Store) {
 			authError(c, err)
 			return
 		}
-		writeManagementPage(c, page, pageSize, users)
+		total, err := store.PanelUserCount(c.Request.Context())
+		if err != nil {
+			authError(c, err)
+			return
+		}
+		writeManagementPage(c, page, pageSize, total, users)
 	})
 	group.POST("/users", func(c *gin.Context) {
 		input, ok := readCredentials(c)
@@ -85,7 +90,12 @@ func registerPanel(api *gin.RouterGroup, store *auth.Store) {
 			authError(c, err)
 			return
 		}
-		writeManagementPage(c, page, pageSize, events)
+		total, err := store.PanelAuditCount(c.Request.Context())
+		if err != nil {
+			authError(c, err)
+			return
+		}
+		writeManagementPage(c, page, pageSize, total, events)
 	})
 }
 

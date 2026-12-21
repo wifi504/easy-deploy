@@ -1,47 +1,60 @@
 <template>
-  <div class="@container w-full min-w-0">
+  <div class="@container box-border w-full min-w-0" :aria-busy="loading || initialLoading">
     <div ref="tableViewport" class="hidden min-w-0" :class="wide ? '@min-[60rem]:block' : '@min-[50rem]:block'">
       <a-scrollbar class="overflow-auto">
         <slot name="table" />
       </a-scrollbar>
     </div>
     <div class="min-w-0" :class="wide ? '@min-[60rem]:hidden' : '@min-[50rem]:hidden'">
-      <a-spin :loading="loading" class="block! w-full">
+      <div v-if="initialLoading" class="grid gap-3" :class="{ '@min-[38rem]:grid-cols-2': !singleColumn }">
+        <card-skeleton v-for="index in 2" :key="index" :widths="cardSkeletonWidths" :class="cardSkeletonClass" />
+      </div>
+      <a-spin v-else :loading="loading" class="block! w-full">
         <slot name="cards" />
       </a-spin>
     </div>
-    <nav v-if="canNavigate || showPageSize" aria-label="列表分页" class="mt-4 flex flex-wrap items-center justify-end gap-2">
-      <a-select
-        v-if="showPageSize"
-        :model-value="pageSize"
-        :disabled="loading"
-        class="w-28!"
-        aria-label="每页条数"
-        @change="changePageSize"
-      >
-        <a-option v-for="size in managementPageSizes" :key="size" :value="size">
-          {{ size }} 条 / 页
-        </a-option>
-      </a-select>
-      <template v-if="canNavigate">
-        <a-button :disabled="loading || page <= 1" @click="$emit('pageChange', page - 1)">
-          上一页
-        </a-button>
-        <span aria-live="polite">第 {{ page }} 页</span>
-        <a-button :disabled="loading || !hasNext" @click="$emit('pageChange', page + 1)">
-          下一页
-        </a-button>
-      </template>
-    </nav>
+    <footer v-if="total > 0 || canNavigate || showPageSize" class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <span v-if="total > 0" aria-live="polite" class="text-[var(--color-text-2)] tabular-nums">
+        共 {{ total }} 条 · 第 {{ page }} / {{ totalPages }} 页
+      </span>
+      <nav v-if="canNavigate || showPageSize" aria-label="列表分页" class="ml-auto flex items-center gap-2">
+        <a-dropdown v-if="showPageSize" trigger="click" position="tr" popup-container="body" @select="changePageSize">
+          <a-button type="outline" size="small" :disabled="loading" aria-label="每页条数" aria-haspopup="menu">
+            <template #icon>
+              <icon-down />
+            </template>
+            {{ pageSize }} 条 / 页
+          </a-button>
+          <template #content>
+            <a-doption v-for="size in managementPageSizes" :key="size" :value="size">
+              {{ size }} 条 / 页
+            </a-doption>
+          </template>
+        </a-dropdown>
+        <template v-if="canNavigate">
+          <a-button type="outline" size="small" title="上一页" aria-label="上一页" :disabled="loading || page <= 1" @click="$emit('pageChange', page - 1)">
+            <template #icon>
+              <icon-left />
+            </template>
+          </a-button>
+          <a-button type="outline" size="small" title="下一页" aria-label="下一页" :disabled="loading || !hasNext" @click="$emit('pageChange', page + 1)">
+            <template #icon>
+              <icon-right />
+            </template>
+          </a-button>
+        </template>
+      </nav>
+    </footer>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { ManagementPageSize } from '@/utils/managementPage'
+import { IconDown, IconLeft, IconRight } from '@arco-design/web-vue/es/icon'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { defaultManagementPageSize, managementPageSizes } from '@/utils/managementPage'
 
-const props = defineProps<{ page: number, pageSize: ManagementPageSize, hasNext: boolean, loading?: boolean, wide?: boolean }>()
+const props = defineProps<{ page: number, pageSize: ManagementPageSize, hasNext: boolean, total: number, totalPages: number, loading?: boolean, initialLoading?: boolean, wide?: boolean, singleColumn?: boolean, cardSkeletonWidths?: string[], cardSkeletonClass?: string }>()
 const emit = defineEmits<{ pageChange: [page: number], pageSizeChange: [size: ManagementPageSize] }>()
 const tableViewport = ref<HTMLElement | null>(null)
 const tableMode = ref(false)
