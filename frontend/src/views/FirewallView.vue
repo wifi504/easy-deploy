@@ -51,11 +51,11 @@
               <status-indicator :label="runtimeStatuses[backend.runtime]?.label ?? '未知'" :tone="runtimeStatuses[backend.runtime]?.tone" />
             </dd>
             <dt class="text-[var(--color-text-2)]">
-              开机服务
+              开机自启
             </dt>
             <dd class="m-0">
               <status-indicator v-if="bootStatuses[backend.boot]" :label="bootStatuses[backend.boot].label" :tone="bootStatuses[backend.boot].tone" />
-              <a-tooltip v-else content="没有查到明确的开机服务状态，当前是否生效请看运行状态">
+              <a-tooltip v-else content="没有查到明确的开机自启状态，当前是否生效请看运行状态">
                 <span tabindex="0"><status-indicator label="未知" /></span>
               </a-tooltip>
             </dd>
