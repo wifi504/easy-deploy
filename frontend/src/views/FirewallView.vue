@@ -160,7 +160,7 @@
           <div v-if="ruleBackends.length" class="mr-4 shrink-0">
             <disabled-action-hint :reason="trialLockReason">
               <a-dropdown v-if="ruleBackends.length > 1" trigger="click" position="br" popup-container="body" @select="selectRuleBackend">
-                <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial">
+                <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" :disabled="loading || !!trial">
                   <template #icon>
                     <icon-plus />
                   </template>
@@ -172,7 +172,7 @@
                   </a-doption>
                 </template>
               </a-dropdown>
-              <a-button v-else :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial" @click="selectRuleBackend(ruleBackends[0])">
+              <a-button v-else :class="{ 'pointer-events-none': !!trial }" type="primary" :disabled="loading || !!trial" @click="selectRuleBackend(ruleBackends[0])">
                 <template #icon>
                   <icon-plus />
                 </template>
