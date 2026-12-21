@@ -18,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconSafe, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
+import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconSafe, IconSettings, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -32,6 +32,7 @@ const mainMenu = {
     { name: 'dashboard', label: 'Dashboard', icon: IconDashboard },
     { name: 'ssh', label: 'SSH / 系统用户管理', icon: IconCodeSquare },
     { name: 'firewall', label: '防火墙管理', icon: IconSafe },
+    { name: 'system-services', label: '系统服务管理', icon: IconSettings },
   ],
 }
 const personalMenu = {

@@ -105,9 +105,15 @@ const domains: Record<string, { label: string, color: string }> = {
   'system-user': { label: '系统用户', color: 'purple' },
   'ssh-config': { label: 'SSH 配置', color: 'cyan' },
   'firewall': { label: '防火墙', color: 'arcoblue' },
+  'system-service': { label: '系统服务', color: 'green' },
 }
 const actionLabels: Record<string, string> = {
   'create': '新增',
+  'service-start': '启动服务',
+  'service-stop': '停止服务',
+  'service-restart': '重启服务',
+  'service-enable': '启用自启',
+  'service-disable': '关闭自启',
   'update': '编辑',
   'delete': '删除',
   'recover': '终端恢复',

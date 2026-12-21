@@ -50,10 +50,11 @@ type AuditEvent struct {
 type AuditDomain string
 
 const (
-	AuditPanelUser  AuditDomain = "panel-user"
-	AuditSystemUser AuditDomain = "system-user"
-	AuditSSHConfig  AuditDomain = "ssh-config"
-	AuditFirewall   AuditDomain = "firewall"
+	AuditPanelUser     AuditDomain = "panel-user"
+	AuditSystemUser    AuditDomain = "system-user"
+	AuditSSHConfig     AuditDomain = "ssh-config"
+	AuditFirewall      AuditDomain = "firewall"
+	AuditSystemService AuditDomain = "system-service"
 )
 
 func migratePanelUsers(db *sql.DB) error {

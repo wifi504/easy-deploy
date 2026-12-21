@@ -4,12 +4,21 @@
 
 body {
   --app-canvas: var(--color-fill-2);
+  --log-background: var(--color-fill-1);
+  --log-error: rgb(var(--danger-7));
+  --log-warning: rgb(var(--warning-8));
+  --log-info: rgb(var(--primary-7));
+  --log-muted: var(--color-text-2);
   background-color: var(--app-canvas);
   color: var(--color-text-1);
 }
 
 body[arco-theme='dark'] {
   --app-canvas: var(--color-bg-2);
+  --log-background: var(--color-bg-1);
+  --log-error: rgb(var(--danger-4));
+  --log-warning: rgb(var(--warning-4));
+  --log-info: rgb(var(--primary-4));
 }
 
 @theme inline {

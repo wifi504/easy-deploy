@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@arco-design/web-vue": "2.57.0",
+    "@tanstack/vue-virtual": "^3.14.4",
     "pinia": "^4.1.1",
     "vue": "3.5.18",
     "vue-router": "^4.6.5"
