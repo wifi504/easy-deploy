@@ -24,7 +24,7 @@ sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wi
 
 首次安装强制启用 HTTPS。向导会根据浏览器访问面板所用的 IP 生成自签名证书，并在终端显示访问地址、公开自签名证书的 SHA-256 指纹和一次性初始化码。在浏览器核对完整指纹并完成信任设置后，用初始化码创建首位管理员。登录后即可使用 SSH 管理。
 
-修改 SSH 端口前请先在云安全组和主机防火墙放行新端口，并保持面板可访问。应用后，从另一终端验证新 SSH 登录，再在网页确认。超时未确认会自动回退。
+修改 SSH 端口前请先在云安全组和主机防火墙放行新端口，并保持面板可访问。选择「试用变更」后，配置立即生效。请从另一终端验证新 SSH 登录，再回到网页确认保留。超时未确认会自动回退。
 
 ## 命令行
 
@@ -43,6 +43,15 @@ sudo -H bash -c 'EASY_DEPLOY_SOURCE=gitee bash <(curl -fsSL https://gitee.com/wi
 | `easy-deploy installer inspect-config --https-install` | 探测二进制是否支持 HTTPS 安装。 |
 | `easy-deploy installer render-config-port <端口>` | 输出更新了端口的 YAML，供安装向导写入配置。 |
 | `sudo easy-deploy installer prepare-install <面板 IP>` | 准备面板自签名证书并签发首位管理员的初始化码。初始化码过期后也可运行此命令重新签发。 |
+
+### 系统服务命令
+
+以下命令由 systemd 服务和定时任务调用。
+
+| 命令 | 用途 |
+| --- | --- |
+| `easy-deploy firewall-restore` | 开机时加载已确认且启用的 nftables 或 iptables 配置。 |
+| `easy-deploy firewall-rollback <试用变更 ID>` | 自动回退超时未确认的防火墙试用变更。 |
 
 ## 本地开发
 
