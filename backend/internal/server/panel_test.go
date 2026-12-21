@@ -45,6 +45,12 @@ func TestPanelUserLifecycle(t *testing.T) {
 		return res.Body.Bytes()
 	}
 	call(http.MethodGet, "panel/users", "", "", http.StatusUnauthorized)
+	call(http.MethodGet, "panel/users?page=0", "", token, http.StatusBadRequest)
+	call(http.MethodGet, "ssh/users?page=0", "", token, http.StatusBadRequest)
+	call(http.MethodGet, "panel/audit?page=0", "", token, http.StatusBadRequest)
+	call(http.MethodGet, "panel/users?pageSize=25", "", token, http.StatusBadRequest)
+	call(http.MethodGet, "ssh/users?pageSize=101", "", token, http.StatusBadRequest)
+	call(http.MethodGet, "panel/audit?pageSize=0", "", token, http.StatusBadRequest)
 	call(http.MethodPatch, "panel/users/1", `{"enabled":false}`, token, http.StatusConflict)
 	call(http.MethodDelete, "panel/users/1", "", token, http.StatusConflict)
 	call(http.MethodPost, "panel/users", `{"username":"second-user","password":"`+password+`"}`, token, http.StatusCreated)
@@ -68,12 +74,23 @@ func TestPanelUserLifecycle(t *testing.T) {
 	}
 	call(http.MethodDelete, "panel/users/2", "", token, http.StatusNoContent)
 	call(http.MethodGet, "panel/users", "", recoveredToken, http.StatusUnauthorized)
-	var audit struct{ Events []auth.AuditEvent }
+	var audit struct {
+		Items    []auth.AuditEvent
+		Page     int
+		PageSize int
+		HasNext  bool
+	}
 	if err := json.Unmarshal(call(http.MethodGet, "panel/audit", "", token, http.StatusOK), &audit); err != nil {
 		t.Fatal(err)
 	}
-	if len(audit.Events) != 5 || audit.Events[0].Action != "delete" || audit.Events[0].TargetUsername != "renamed-user" ||
-		audit.Events[1].Action != "recover" || audit.Events[1].ActorUsername != "Linux root" {
-		t.Fatalf("审计事件不完整：%+v", audit.Events)
+	if audit.Page != 1 || audit.PageSize != 10 || audit.HasNext || len(audit.Items) != 5 || audit.Items[0].Action != "delete" || audit.Items[0].TargetUsername != "renamed-user" ||
+		audit.Items[1].Action != "recover" || audit.Items[1].ActorUsername != "Linux root" {
+		t.Fatalf("审计事件不完整：%+v", audit.Items)
+	}
+	if err := json.Unmarshal(call(http.MethodGet, "panel/audit?page=2&pageSize=50", "", token, http.StatusOK), &audit); err != nil {
+		t.Fatal(err)
+	}
+	if audit.Page != 2 || audit.PageSize != 50 || audit.HasNext || audit.Items == nil || len(audit.Items) != 0 {
+		t.Fatalf("超出数据范围的页应返回空列表：%+v", audit)
 	}
 }

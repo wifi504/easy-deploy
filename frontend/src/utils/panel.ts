@@ -1,4 +1,5 @@
 import type { User } from '@/utils/auth'
+import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
 import { AuthResponseError } from '@/utils/auth'
 
 export interface PanelUser extends User {
@@ -8,6 +9,7 @@ export interface PanelUser extends User {
 
 export interface AuditEvent {
   id: number
+  domain: string
   actorUsername: string
   actorId: number
   targetUsername: string
@@ -37,12 +39,12 @@ async function request<T>(path: string, method = 'GET', payload?: object): Promi
 }
 
 export const panel = {
-  users: () => request<PanelUser[]>('users'),
+  users: (page: number, pageSize: ManagementPageSize) => request<ManagementPage<PanelUser>>(`users?page=${page}&pageSize=${pageSize}`),
   create: (username: string, password: string) => request<void>('users', 'POST', { username, password }),
   update: (id: number, change: { username?: string, password?: string, enabled?: boolean }) =>
     request<void>(`users/${id}`, 'PATCH', change),
   remove: (id: number) => request<void>(`users/${id}`, 'DELETE'),
-  audit: (page: number) => request<{ events: AuditEvent[], hasNext: boolean }>(`audit?page=${page}`),
+  audit: (page: number, pageSize: ManagementPageSize) => request<ManagementPage<AuditEvent>>(`audit?page=${page}&pageSize=${pageSize}`),
 }
 
 export function panelTime(value: string) {

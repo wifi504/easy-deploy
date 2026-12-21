@@ -12,10 +12,10 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 )
 
-func beginSSHAudit(c *gin.Context, store *auth.Store, target, action, detail string) (func(), bool) {
+func beginSSHAudit(c *gin.Context, store *auth.Store, domain auth.AuditDomain, target, action, detail string) (func(), bool) {
 	actor := c.MustGet("panelUser").(*auth.User)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
-	id, err := store.BeginHostAudit(ctx, *actor, target, action, detail)
+	id, err := store.BeginHostAudit(ctx, *actor, domain, target, action, detail)
 	cancel()
 	if err != nil {
 		authError(c, err)

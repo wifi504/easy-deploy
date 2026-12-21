@@ -1,10 +1,10 @@
 <template>
-  <section class="mx-auto grid w-full max-w-5xl gap-5">
+  <section class="mx-auto grid w-full max-w-5xl min-w-0 grid-cols-1 gap-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 text-2xl font-semibold">
         审计日志
       </h1>
-      <a-button :loading="loading" @click="load(1)">
+      <a-button :loading="loading" @click="load(result.page)">
         <template #icon>
           <icon-refresh />
         </template>
@@ -14,53 +14,97 @@
     <a-alert v-if="error" type="error">
       {{ error }}
     </a-alert>
-    <a-scrollbar class="overflow-auto">
-      <a-table class="min-w-[44rem]" :data="events" :loading="loading" :pagination="false" row-key="id">
-        <template #columns>
-          <a-table-column title="时间" :width="180">
-            <template #cell="{ record }">
-              {{ panelTime(record.createdAt) }}
-            </template>
-          </a-table-column>
-          <a-table-column title="操作者">
-            <template #cell="{ record }">
-              {{ record.actorUsername }}{{ record.actorId ? ` (#${record.actorId})` : '' }}
-            </template>
-          </a-table-column>
-          <a-table-column title="目标">
-            <template #cell="{ record }">
-              {{ record.targetUsername }} (#{{ record.targetId }})
-            </template>
-          </a-table-column>
-          <a-table-column title="动作">
-            <template #cell="{ record }">
-              {{ actionLabels[record.action] ?? record.action }}
-            </template>
-          </a-table-column>
-          <a-table-column title="变更摘要" data-index="detail" />
-        </template>
-      </a-table>
-    </a-scrollbar>
-    <div class="flex flex-wrap items-center justify-end gap-2">
-      <a-button :disabled="loading || page === 1" @click="load(page - 1)">
-        上一页
-      </a-button>
-      <span>第 {{ page }} 页</span>
-      <a-button :disabled="loading || !hasNext" @click="load(page + 1)">
-        下一页
-      </a-button>
-    </div>
+    <responsive-management-list :loading="loading" :page="result.page" :page-size="pageSize" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+      <template #table>
+        <a-table class="min-w-[50rem]" :data="result.items" :loading="loading" :pagination="false" row-key="id">
+          <template #columns>
+            <a-table-column title="时间" :width="180">
+              <template #cell="{ record }">
+                {{ panelTime(record.createdAt) }}
+              </template>
+            </a-table-column>
+            <a-table-column title="操作者">
+              <template #cell="{ record }">
+                {{ record.actorUsername }}{{ record.actorId ? ` (#${record.actorId})` : '' }}
+              </template>
+            </a-table-column>
+            <a-table-column title="领域" :width="110">
+              <template #cell="{ record }">
+                <a-tag :color="domains[record.domain]?.color">
+                  {{ domains[record.domain]?.label ?? '未分类' }}
+                </a-tag>
+              </template>
+            </a-table-column>
+            <a-table-column title="目标">
+              <template #cell="{ record }">
+                {{ record.targetUsername }}{{ record.targetId ? ` (#${record.targetId})` : '' }}
+              </template>
+            </a-table-column>
+            <a-table-column title="动作">
+              <template #cell="{ record }">
+                {{ actionLabels[record.action] ?? record.action }}
+              </template>
+            </a-table-column>
+            <a-table-column title="变更摘要" data-index="detail" />
+          </template>
+        </a-table>
+      </template>
+      <template #cards>
+        <div class="grid min-w-0 gap-3">
+          <a-empty v-if="!loading && !error && !result.items.length" description="暂无审计日志" />
+          <article v-for="event in result.items" :key="event.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
+            <header class="flex flex-wrap items-center gap-2">
+              <a-tag :color="domains[event.domain]?.color">
+                {{ domains[event.domain]?.label ?? '未分类' }}
+              </a-tag>
+              <h2 class="m-0 text-sm font-semibold">
+                {{ actionLabels[event.action] ?? event.action }}
+              </h2>
+            </header>
+            <p class="mt-2 mb-0 text-xs text-[var(--color-text-2)]">
+              {{ panelTime(event.createdAt) }}
+            </p>
+            <dl class="mt-3 mb-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+              <dt class="text-[var(--color-text-2)]">
+                操作者
+              </dt>
+              <dd class="m-0">
+                {{ event.actorUsername }}{{ event.actorId ? ` (#${event.actorId})` : '' }}
+              </dd>
+              <dt class="text-[var(--color-text-2)]">
+                目标
+              </dt>
+              <dd class="m-0">
+                {{ event.targetUsername }}{{ event.targetId ? ` (#${event.targetId})` : '' }}
+              </dd>
+              <dt class="text-[var(--color-text-2)]">
+                变更摘要
+              </dt>
+              <dd class="m-0">
+                {{ event.detail }}
+              </dd>
+            </dl>
+          </article>
+        </div>
+      </template>
+    </responsive-management-list>
   </section>
 </template>
 
 <script setup lang="ts">
-import type { AuditEvent } from '@/utils/panel'
+import type { ManagementPageSize } from '@/utils/managementPage'
 import { IconRefresh } from '@arco-design/web-vue/es/icon'
 import { onMounted, ref } from 'vue'
 import { AuthResponseError } from '@/utils/auth'
+import { useManagementPage } from '@/utils/managementPage'
 import { panel, panelTime } from '@/utils/panel'
 
 const emit = defineEmits<{ sessionChanged: [] }>()
+const domains: Record<string, { label: string, color: string }> = {
+  'panel-user': { label: '面板用户', color: 'blue' },
+  'system-user': { label: '系统用户', color: 'purple' },
+  'ssh-config': { label: 'SSH 配置', color: 'cyan' },
+}
 const actionLabels: Record<string, string> = {
   'create': '新增',
   'update': '编辑',
@@ -76,20 +120,13 @@ const actionLabels: Record<string, string> = {
   'system-user-delete': '删除系统用户',
   'system-sudo': '变更 Sudo',
 }
-const events = ref<AuditEvent[]>([])
-const page = ref(1)
-const hasNext = ref(false)
-const loading = ref(false)
+const { result, pageSize, loading, loadPage } = useManagementPage(panel.audit)
 const error = ref('')
 
-async function load(target: number) {
-  loading.value = true
+async function load(target: number, size?: ManagementPageSize) {
   error.value = ''
   try {
-    const result = await panel.audit(target)
-    events.value = result.events
-    hasNext.value = result.hasNext
-    page.value = target
+    await loadPage(target, size)
   }
   catch (cause) {
     if (cause instanceof AuthResponseError && cause.status === 401)
@@ -97,9 +134,6 @@ async function load(target: number) {
     error.value = cause instanceof Error
       ? cause.message
       : '无法读取审计日志'
-  }
-  finally {
-    loading.value = false
   }
 }
 

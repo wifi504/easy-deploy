@@ -93,7 +93,7 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) Ready(ctx context.Context) error {
 	var users, sessions bool
 	var audit bool
-	return s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT enabled FROM users), EXISTS(SELECT 1 FROM sessions), EXISTS(SELECT 1 FROM panel_audit)`).Scan(&users, &sessions, &audit)
+	return s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT enabled FROM users), EXISTS(SELECT 1 FROM sessions), EXISTS(SELECT domain FROM panel_audit)`).Scan(&users, &sessions, &audit)
 }
 
 func (s *Store) NeedsSetup(ctx context.Context) (bool, error) {

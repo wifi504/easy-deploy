@@ -2,6 +2,7 @@ package management
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,17 +28,16 @@ type Account struct {
 }
 
 type SSHStatus struct {
-	Available     bool      `json:"available"`
-	Unit          string    `json:"unit"`
-	ServiceState  string    `json:"serviceState"`
-	SocketState   string    `json:"socketState"`
-	Ports         []string  `json:"ports"`
-	RootLogin     string    `json:"rootLogin"`
-	PasswordAuth  string    `json:"passwordAuth"`
-	PublicKeyAuth string    `json:"publicKeyAuth"`
-	ConfigError   string    `json:"configError"`
-	ConfigNotice  string    `json:"configNotice"`
-	Accounts      []Account `json:"accounts"`
+	Available     bool     `json:"available"`
+	Unit          string   `json:"unit"`
+	ServiceState  string   `json:"serviceState"`
+	SocketState   string   `json:"socketState"`
+	Ports         []string `json:"ports"`
+	RootLogin     string   `json:"rootLogin"`
+	PasswordAuth  string   `json:"passwordAuth"`
+	PublicKeyAuth string   `json:"publicKeyAuth"`
+	ConfigError   string   `json:"configError"`
+	ConfigNotice  string   `json:"configNotice"`
 }
 
 func localAccounts() ([]Account, error) {
@@ -122,6 +123,33 @@ func lookupAccount(name string) (Account, error) {
 	return Account{}, errors.New("该用户不是受支持的本地登录账号")
 }
 
+func ListSSHAccounts(ctx context.Context, pageSize, offset int) ([]Account, error) {
+	if runtime.GOOS != "linux" {
+		return []Account{}, nil
+	}
+	sshd, err := findSSHD()
+	if err != nil {
+		return []Account{}, nil
+	}
+	accounts, err := localAccounts()
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(accounts, func(a, b Account) int {
+		return cmp.Or(cmp.Compare(a.UID, b.UID), cmp.Compare(a.Name, b.Name))
+	})
+	if offset >= len(accounts) {
+		return []Account{}, nil
+	}
+	accounts = accounts[offset:]
+	count := min(len(accounts), pageSize+1)
+	// 多取的一项仅用于判断是否还有下一页。
+	visible := accounts[:min(count, pageSize)]
+	inspectAccountCredentials(ctx, sshd, visible)
+	inspectSudo(visible)
+	return accounts[:count], nil
+}
+
 func InspectSSH(ctx context.Context) (SSHStatus, error) {
 	var status SSHStatus
 	if runtime.GOOS != "linux" {
@@ -132,12 +160,6 @@ func InspectSSH(ctx context.Context) (SSHStatus, error) {
 		return status, nil
 	}
 	status.Available = true
-	status.Accounts, err = localAccounts()
-	if err != nil {
-		return status, err
-	}
-	inspectAccountCredentials(ctx, sshd, status.Accounts)
-	inspectSudo(status.Accounts)
 	status.Unit, status.ServiceState = sshUnit(ctx)
 	status.SocketState = unitState(ctx, "ssh.socket")
 	if socket := activeSSHSocket(ctx); socket != "" {

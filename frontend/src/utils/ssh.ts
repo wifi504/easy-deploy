@@ -1,3 +1,5 @@
+import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
+
 export interface SystemAccount {
   name: string
   uid: number
@@ -21,7 +23,6 @@ export interface SSHStatus {
     publicKeyAuth: string
     configError: string
     configNotice?: string
-    accounts: SystemAccount[] | null
   }
 }
 
@@ -51,6 +52,7 @@ async function request<T>(path: string, payload?: Record<string, string | number
 
 export const ssh = {
   status: () => request<SSHStatus>('status'),
+  users: (page: number, pageSize: ManagementPageSize) => request<ManagementPage<SystemAccount>>(`users?page=${page}&pageSize=${pageSize}`),
   create: (input: { name: string }) =>
     request<SystemAccount>('users', input),
   remove: (target: SystemAccount, confirmation: { nameConfirmation: string, removeHome: boolean }) =>

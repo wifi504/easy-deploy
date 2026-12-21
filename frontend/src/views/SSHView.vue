@@ -66,134 +66,141 @@
             新增系统用户
           </a-button>
         </template>
-        <a-scrollbar outer-class="hidden @min-[60rem]:block" class="overflow-auto">
-          <a-table class="min-w-[56rem]" :data="state.ssh.accounts ?? []" :pagination="false" row-key="name">
-            <template #columns>
-              <a-table-column title="用户名" data-index="name" />
-              <a-table-column title="UID" data-index="uid" />
-              <a-table-column title="家目录" data-index="home" />
-              <a-table-column title="系统密码" :width="100">
-                <template #cell="{ record }">
-                  <a-tag :color="credentialColor(record.passwordStatus)">
-                    {{ credentialLabel(record.passwordStatus) }}
-                  </a-tag>
-                </template>
-              </a-table-column>
-              <a-table-column title="SSH 公钥" :width="100">
-                <template #cell="{ record }">
-                  <a-tag :color="credentialColor(record.publicKeyStatus)">
-                    {{ credentialLabel(record.publicKeyStatus) }}
-                  </a-tag>
-                </template>
-              </a-table-column>
-              <a-table-column title="启用 Sudo" :width="110">
-                <template #cell="{ record }">
-                  <a-switch
-                    size="small"
-                    :model-value="record.uid === 0 || record.sudoEnabled === true"
-                    :disabled="record.uid === 0 || !record.sudoEditable"
-                    :aria-label="`设置 ${record.name} 的 Sudo 权限`"
-                    @change="openSudo(record)"
-                  />
-                </template>
-              </a-table-column>
-              <a-table-column title="操作" :width="240">
-                <template #cell="{ record }">
-                  <div class="flex flex-wrap items-center gap-1">
-                    <a-button type="secondary" size="mini" @click="editPassword(record.name)">
-                      <template #icon>
-                        <icon-lock />
-                      </template>
-                      设置密码
-                    </a-button>
-                    <a-button type="secondary" size="mini" @click="showKeys(record.name)">
-                      <template #icon>
-                        <icon-safe />
-                      </template>
-                      管理公钥
-                    </a-button>
-                    <a-button v-if="record.uid !== 0 && record.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(record)">
-                      <template #icon>
-                        <icon-delete />
-                      </template>
-                      删除
-                    </a-button>
+        <a-alert v-if="usersError" type="error" class="mb-3">
+          {{ usersError }}
+        </a-alert>
+        <responsive-management-list wide :loading="loading || usersLoading" :page="userPage.page" :page-size="userPageSize" :has-next="userPage.hasNext" @page-change="loadUsers" @page-size-change="loadUsers(1, $event)">
+          <template #table>
+            <a-table class="min-w-[56rem]" :data="userPage.items" :loading="loading || usersLoading" :pagination="false" row-key="name">
+              <template #columns>
+                <a-table-column title="用户名" data-index="name" />
+                <a-table-column title="UID" data-index="uid" />
+                <a-table-column title="家目录" data-index="home" />
+                <a-table-column title="系统密码" :width="100">
+                  <template #cell="{ record }">
+                    <a-tag :color="credentialColor(record.passwordStatus)">
+                      {{ credentialLabel(record.passwordStatus) }}
+                    </a-tag>
+                  </template>
+                </a-table-column>
+                <a-table-column title="SSH 公钥" :width="100">
+                  <template #cell="{ record }">
+                    <a-tag :color="credentialColor(record.publicKeyStatus)">
+                      {{ credentialLabel(record.publicKeyStatus) }}
+                    </a-tag>
+                  </template>
+                </a-table-column>
+                <a-table-column title="启用 Sudo" :width="110">
+                  <template #cell="{ record }">
+                    <a-switch
+                      size="small"
+                      :model-value="record.uid === 0 || record.sudoEnabled === true"
+                      :disabled="record.uid === 0 || !record.sudoEditable"
+                      :aria-label="`设置 ${record.name} 的 Sudo 权限`"
+                      @change="openSudo(record)"
+                    />
+                  </template>
+                </a-table-column>
+                <a-table-column title="操作" :width="240">
+                  <template #cell="{ record }">
+                    <div class="flex flex-wrap items-center gap-1">
+                      <a-button type="secondary" size="mini" @click="editPassword(record.name)">
+                        <template #icon>
+                          <icon-lock />
+                        </template>
+                        设置密码
+                      </a-button>
+                      <a-button type="secondary" size="mini" @click="showKeys(record.name)">
+                        <template #icon>
+                          <icon-safe />
+                        </template>
+                        管理公钥
+                      </a-button>
+                      <a-button v-if="record.uid !== 0 && record.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(record)">
+                        <template #icon>
+                          <icon-delete />
+                        </template>
+                        删除
+                      </a-button>
+                    </div>
+                  </template>
+                </a-table-column>
+              </template>
+            </a-table>
+          </template>
+          <template #cards>
+            <div class="grid gap-3 @min-[38rem]:grid-cols-2">
+              <a-empty v-if="!loading && !usersLoading && !usersError && !userPage.items.length" description="暂无系统用户" />
+              <article v-for="user in userPage.items" :key="user.name" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
+                <header class="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 class="m-0 min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
+                    {{ user.name }}
+                  </h2>
+                  <span class="text-sm text-[var(--color-text-2)]">UID {{ user.uid }}</span>
+                </header>
+                <p class="mt-2 mb-3 break-all font-mono text-sm text-[var(--color-text-2)]">
+                  {{ user.home }}
+                </p>
+                <dl class="m-0 grid grid-cols-2 gap-3">
+                  <div>
+                    <dt class="mb-1 text-sm">
+                      系统密码
+                    </dt>
+                    <dd class="m-0">
+                      <a-tag :color="credentialColor(user.passwordStatus)">
+                        {{ credentialLabel(user.passwordStatus) }}
+                      </a-tag>
+                    </dd>
                   </div>
-                </template>
-              </a-table-column>
-            </template>
-          </a-table>
-        </a-scrollbar>
-        <div class="grid gap-3 @min-[38rem]:grid-cols-2 @min-[60rem]:hidden">
-          <a-empty v-if="!state.ssh.accounts?.length" description="暂无系统用户" />
-          <article v-for="user in state.ssh.accounts" :key="user.name" class="min-w-0 rounded-md border border-solid border-divider bg-canvas p-3">
-            <header class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="m-0 min-w-0 text-base font-semibold [overflow-wrap:anywhere]">
-                {{ user.name }}
-              </h2>
-              <span class="text-sm text-[var(--color-text-2)]">UID {{ user.uid }}</span>
-            </header>
-            <p class="mt-2 mb-3 break-all font-mono text-sm text-[var(--color-text-2)]">
-              {{ user.home }}
-            </p>
-            <dl class="m-0 grid grid-cols-2 gap-3">
-              <div>
-                <dt class="mb-1 text-sm">
-                  系统密码
-                </dt>
-                <dd class="m-0">
-                  <a-tag :color="credentialColor(user.passwordStatus)">
-                    {{ credentialLabel(user.passwordStatus) }}
-                  </a-tag>
-                </dd>
-              </div>
-              <div>
-                <dt class="mb-1 text-sm">
-                  SSH 公钥
-                </dt>
-                <dd class="m-0">
-                  <a-tag :color="credentialColor(user.publicKeyStatus)">
-                    {{ credentialLabel(user.publicKeyStatus) }}
-                  </a-tag>
-                </dd>
-              </div>
-              <div class="col-span-2 flex items-center justify-between gap-2">
-                <dt class="text-sm">
-                  启用 Sudo
-                </dt>
-                <dd class="m-0">
-                  <a-switch
-                    size="small"
-                    :model-value="user.uid === 0 || user.sudoEnabled === true"
-                    :disabled="user.uid === 0 || !user.sudoEditable"
-                    :aria-label="`设置 ${user.name} 的 Sudo 权限`"
-                    @change="openSudo(user)"
-                  />
-                </dd>
-              </div>
-            </dl>
-            <div class="mt-3 flex flex-wrap items-center gap-1 border-0 border-t border-solid border-divider pt-2">
-              <a-button type="secondary" size="mini" @click="editPassword(user.name)">
-                <template #icon>
-                  <icon-lock />
-                </template>
-                设置密码
-              </a-button>
-              <a-button type="secondary" size="mini" @click="showKeys(user.name)">
-                <template #icon>
-                  <icon-safe />
-                </template>
-                管理公钥
-              </a-button>
-              <a-button v-if="user.uid !== 0 && user.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(user)">
-                <template #icon>
-                  <icon-delete />
-                </template>
-                删除
-              </a-button>
+                  <div>
+                    <dt class="mb-1 text-sm">
+                      SSH 公钥
+                    </dt>
+                    <dd class="m-0">
+                      <a-tag :color="credentialColor(user.publicKeyStatus)">
+                        {{ credentialLabel(user.publicKeyStatus) }}
+                      </a-tag>
+                    </dd>
+                  </div>
+                  <div class="col-span-2 flex items-center justify-between gap-2">
+                    <dt class="text-sm">
+                      启用 Sudo
+                    </dt>
+                    <dd class="m-0">
+                      <a-switch
+                        size="small"
+                        :model-value="user.uid === 0 || user.sudoEnabled === true"
+                        :disabled="user.uid === 0 || !user.sudoEditable"
+                        :aria-label="`设置 ${user.name} 的 Sudo 权限`"
+                        @change="openSudo(user)"
+                      />
+                    </dd>
+                  </div>
+                </dl>
+                <div class="mt-3 flex flex-wrap items-center gap-1 border-0 border-t border-solid border-divider pt-2">
+                  <a-button type="secondary" size="mini" @click="editPassword(user.name)">
+                    <template #icon>
+                      <icon-lock />
+                    </template>
+                    设置密码
+                  </a-button>
+                  <a-button type="secondary" size="mini" @click="showKeys(user.name)">
+                    <template #icon>
+                      <icon-safe />
+                    </template>
+                    管理公钥
+                  </a-button>
+                  <a-button v-if="user.uid !== 0 && user.name !== 'root'" type="secondary" size="mini" status="danger" @click="openDelete(user)">
+                    <template #icon>
+                      <icon-delete />
+                    </template>
+                    删除
+                  </a-button>
+                </div>
+              </article>
             </div>
-          </article>
-        </div>
+          </template>
+        </responsive-management-list>
       </a-card>
     </template>
     <a-alert v-else-if="state" type="warning">
@@ -366,10 +373,12 @@
 </template>
 
 <script setup lang="ts">
+import type { ManagementPageSize } from '@/utils/managementPage'
 import type { PublicKey, SSHStatus, SystemAccount } from '@/utils/ssh'
 import { Message } from '@arco-design/web-vue'
 import { IconCopy, IconDelete, IconLock, IconPlus, IconRefresh, IconSafe, IconSettings } from '@arco-design/web-vue/es/icon'
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useManagementPage } from '@/utils/managementPage'
 import { ssh } from '@/utils/ssh'
 import '@arco-design/web-vue/es/message/style/css.js'
 
@@ -482,6 +491,8 @@ const error = ref('')
 const keysError = ref('')
 const actionError = ref('')
 const loading = ref(false)
+const usersError = ref('')
+const { result: userPage, pageSize: userPageSize, loading: usersLoading, loadPage: loadUserPage } = useManagementPage(ssh.users)
 const saving = ref(false)
 const dialog = ref(false)
 const policyDialog = ref(false)
@@ -538,12 +549,24 @@ function errorText(cause: unknown) {
     : '操作失败，请重试。'
 }
 
+async function loadUsers(page?: number, size?: ManagementPageSize) {
+  usersError.value = ''
+  try {
+    await loadUserPage(page, size)
+  }
+  catch (cause) {
+    usersError.value = errorText(cause)
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     state.value = await ssh.status()
-    if (keysDialog.value && account.value && state.value.ssh?.accounts?.some(user => user.name === account.value)) {
+    if (state.value.ssh?.available)
+      await loadUsers()
+    if (keysDialog.value && account.value && userPage.value.items.some(user => user.name === account.value)) {
       await loadKeys()
     }
     else {

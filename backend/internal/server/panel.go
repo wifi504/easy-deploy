@@ -34,12 +34,16 @@ func requirePanelUser(store *auth.Store) gin.HandlerFunc {
 func registerPanel(api *gin.RouterGroup, store *auth.Store) {
 	group := api.Group("/panel", requirePanelUser(store))
 	group.GET("/users", func(c *gin.Context) {
-		users, err := store.PanelUsers(c.Request.Context())
+		page, pageSize, offset, ok := managementPage(c)
+		if !ok {
+			return
+		}
+		users, err := store.PanelUsers(c.Request.Context(), pageSize+1, offset)
 		if err != nil {
 			authError(c, err)
 			return
 		}
-		c.JSON(http.StatusOK, users)
+		writeManagementPage(c, page, pageSize, users)
 	})
 	group.POST("/users", func(c *gin.Context) {
 		input, ok := readCredentials(c)
@@ -72,22 +76,16 @@ func registerPanel(api *gin.RouterGroup, store *auth.Store) {
 		panelResult(c, store.DeletePanelUser(c.Request.Context(), *actor, id), http.StatusNoContent)
 	})
 	group.GET("/audit", func(c *gin.Context) {
-		const size = 25
-		page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
-		if err != nil || page < 1 || page > int(^uint(0)>>1)/size {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "页码无效"})
+		page, pageSize, offset, ok := managementPage(c)
+		if !ok {
 			return
 		}
-		events, err := store.PanelAudit(c.Request.Context(), size+1, (page-1)*size)
+		events, err := store.PanelAudit(c.Request.Context(), pageSize+1, offset)
 		if err != nil {
 			authError(c, err)
 			return
 		}
-		hasNext := len(events) > size
-		if hasNext {
-			events = events[:size]
-		}
-		c.JSON(http.StatusOK, gin.H{"events": events, "hasNext": hasNext})
+		writeManagementPage(c, page, pageSize, events)
 	})
 }
 

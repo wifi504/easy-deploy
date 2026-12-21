@@ -36,15 +36,24 @@ type UserChange struct {
 }
 
 type AuditEvent struct {
-	ID             int64  `json:"id"`
-	ActorID        int64  `json:"actorId"`
-	ActorUsername  string `json:"actorUsername"`
-	TargetID       int64  `json:"targetId"`
-	TargetUsername string `json:"targetUsername"`
-	Action         string `json:"action"`
-	Detail         string `json:"detail"`
-	CreatedAt      string `json:"createdAt"`
+	ID             int64       `json:"id"`
+	Domain         AuditDomain `json:"domain"`
+	ActorID        int64       `json:"actorId"`
+	ActorUsername  string      `json:"actorUsername"`
+	TargetID       int64       `json:"targetId"`
+	TargetUsername string      `json:"targetUsername"`
+	Action         string      `json:"action"`
+	Detail         string      `json:"detail"`
+	CreatedAt      string      `json:"createdAt"`
 }
+
+type AuditDomain string
+
+const (
+	AuditPanelUser  AuditDomain = "panel-user"
+	AuditSystemUser AuditDomain = "system-user"
+	AuditSSHConfig  AuditDomain = "ssh-config"
+)
 
 func migratePanelUsers(db *sql.DB) error {
 	tx, err := db.Begin()
@@ -64,6 +73,7 @@ func migratePanelUsers(db *sql.DB) error {
 	// 审计快照保留用户删除前的身份，因此不引用用户表外键。
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS panel_audit (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		domain TEXT NOT NULL,
 		actor_id INTEGER NOT NULL,
 		actor_username TEXT NOT NULL,
 		target_id INTEGER NOT NULL,
@@ -74,11 +84,28 @@ func migratePanelUsers(db *sql.DB) error {
 	)`); err != nil {
 		return err
 	}
+	var hasAuditDomain bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('panel_audit') WHERE name = 'domain')`).Scan(&hasAuditDomain); err != nil {
+		return err
+	}
+	if !hasAuditDomain {
+		if _, err := tx.Exec(`
+			ALTER TABLE panel_audit ADD COLUMN domain TEXT NOT NULL DEFAULT 'unknown';
+			UPDATE panel_audit SET domain = CASE
+				WHEN action IN ('create', 'update', 'delete', 'recover') THEN 'panel-user'
+				WHEN action IN ('system-user-create', 'system-user-delete', 'system-password', 'system-sudo', 'ssh-key-add', 'ssh-key-remove') THEN 'system-user'
+				WHEN action IN ('ssh-policy-apply', 'ssh-policy-confirm', 'ssh-policy-rollback') THEN 'ssh-config'
+				ELSE 'unknown'
+			END;
+		`); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
-func (s *Store) PanelUsers(ctx context.Context) ([]PanelUser, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, enabled, created_at FROM users ORDER BY id`)
+func (s *Store) PanelUsers(ctx context.Context, limit, offset int) ([]PanelUser, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, enabled, created_at FROM users ORDER BY id LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +236,7 @@ func (s *Store) RecoverPanelUser(ctx context.Context, username, password string)
 
 func (s *Store) PanelAudit(ctx context.Context, limit, offset int) ([]AuditEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, actor_id, actor_username, target_id, target_username, action, detail, created_at
+		SELECT id, domain, actor_id, actor_username, target_id, target_username, action, detail, created_at
 		FROM panel_audit ORDER BY id DESC LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
@@ -219,7 +246,7 @@ func (s *Store) PanelAudit(ctx context.Context, limit, offset int) ([]AuditEvent
 	events := []AuditEvent{}
 	for rows.Next() {
 		var event AuditEvent
-		if err := rows.Scan(&event.ID, &event.ActorID, &event.ActorUsername, &event.TargetID, &event.TargetUsername, &event.Action, &event.Detail, &event.CreatedAt); err != nil {
+		if err := rows.Scan(&event.ID, &event.Domain, &event.ActorID, &event.ActorUsername, &event.TargetID, &event.TargetUsername, &event.Action, &event.Detail, &event.CreatedAt); err != nil {
 			return nil, err
 		}
 		events = append(events, event)
@@ -241,19 +268,19 @@ func (s *Store) panelTransaction(ctx context.Context, change func(*sql.Tx) error
 
 func writePanelAudit(ctx context.Context, tx *sql.Tx, actor, target User, action, detail string) error {
 	_, err := tx.ExecContext(ctx, `
-		INSERT INTO panel_audit (actor_id, actor_username, target_id, target_username, action, detail)
-		VALUES (?, ?, ?, ?, ?, ?)
-	`, actor.ID, actor.Username, target.ID, target.Username, action, detail)
+		INSERT INTO panel_audit (domain, actor_id, actor_username, target_id, target_username, action, detail)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`, AuditPanelUser, actor.ID, actor.Username, target.ID, target.Username, action, detail)
 	return err
 }
 
 // 主机写操作不能和 SQLite 同事务，先持久化审计，再执行主机操作。
-func (s *Store) BeginHostAudit(ctx context.Context, actor User, target, action, detail string) (int64, error) {
+func (s *Store) BeginHostAudit(ctx context.Context, actor User, domain AuditDomain, target, action, detail string) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO panel_audit (actor_id, actor_username, target_id, target_username, action, detail)
-		VALUES (?, ?, 0, ?, ?, ?) RETURNING id
-	`, actor.ID, actor.Username, target, action, detail+"（结果未确认）").Scan(&id)
+		INSERT INTO panel_audit (domain, actor_id, actor_username, target_id, target_username, action, detail)
+		VALUES (?, ?, ?, 0, ?, ?, ?) RETURNING id
+	`, domain, actor.ID, actor.Username, target, action, detail+"（结果未确认）").Scan(&id)
 	return id, err
 }
 

@@ -1,5 +1,5 @@
 <template>
-  <section class="mx-auto grid w-full max-w-5xl gap-5">
+  <section class="mx-auto grid w-full max-w-5xl min-w-0 grid-cols-1 gap-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 text-2xl font-semibold">
         面板用户
@@ -14,49 +14,64 @@
     <a-alert v-if="loadError" type="error">
       {{ loadError }}
     </a-alert>
-    <a-scrollbar class="overflow-auto">
-      <a-table class="min-w-[38rem]" :data="users" :loading="loading" :pagination="false" row-key="id">
-        <template #columns>
-          <a-table-column title="用户名" data-index="username" />
-          <a-table-column title="状态">
-            <template #cell="{ record }">
-              <a-tag :color="record.enabled ? 'green' : 'gray'">
-                {{ record.enabled ? '已启用' : '已停用' }}
+    <responsive-management-list :loading="loading" :page="result.page" :page-size="pageSize" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+      <template #table>
+        <a-table class="min-w-[38rem]" :data="result.items" :loading="loading" :pagination="false" row-key="id">
+          <template #columns>
+            <a-table-column title="用户名" data-index="username" />
+            <a-table-column title="状态">
+              <template #cell="{ record }">
+                <a-tag :color="record.enabled ? 'green' : 'gray'">
+                  {{ record.enabled ? '已启用' : '已停用' }}
+                </a-tag>
+              </template>
+            </a-table-column>
+            <a-table-column title="创建时间">
+              <template #cell="{ record }">
+                {{ panelTime(record.createdAt) }}
+              </template>
+            </a-table-column>
+            <a-table-column title="操作" :width="280">
+              <template #cell="{ record }">
+                <panel-user-actions
+                  :enabled="record.enabled"
+                  :delete-disabled="record.id === currentUserId"
+                  @edit="open('edit', record)"
+                  @toggle="open('toggle', record)"
+                  @delete="open('delete', record)"
+                />
+              </template>
+            </a-table-column>
+          </template>
+        </a-table>
+      </template>
+      <template #cards>
+        <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
+          <a-empty v-if="!loading && !loadError && !result.items.length" description="暂无面板用户" />
+          <article v-for="user in result.items" :key="user.id" class="min-w-0 rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
+            <header class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="m-0 min-w-0 text-sm font-semibold">
+                {{ user.username }}
+              </h2>
+              <a-tag :color="user.enabled ? 'green' : 'gray'">
+                {{ user.enabled ? '已启用' : '已停用' }}
               </a-tag>
-            </template>
-          </a-table-column>
-          <a-table-column title="创建时间">
-            <template #cell="{ record }">
-              {{ panelTime(record.createdAt) }}
-            </template>
-          </a-table-column>
-          <a-table-column title="操作" :width="280">
-            <template #cell="{ record }">
-              <div class="flex flex-wrap gap-1">
-                <a-button type="secondary" size="mini" @click="open('edit', record)">
-                  <template #icon>
-                    <icon-edit />
-                  </template>
-                  编辑
-                </a-button>
-                <a-button type="secondary" size="mini" :status="record.enabled ? 'warning' : 'success'" @click="open('toggle', record)">
-                  <template #icon>
-                    <icon-poweroff />
-                  </template>
-                  {{ record.enabled ? '停用' : '启用' }}
-                </a-button>
-                <a-button type="secondary" size="mini" status="danger" :disabled="record.id === currentUserId" @click="open('delete', record)">
-                  <template #icon>
-                    <icon-delete />
-                  </template>
-                  删除
-                </a-button>
-              </div>
-            </template>
-          </a-table-column>
-        </template>
-      </a-table>
-    </a-scrollbar>
+            </header>
+            <p class="my-3 text-sm text-[var(--color-text-2)]">
+              创建时间 {{ panelTime(user.createdAt) }}
+            </p>
+            <panel-user-actions
+              class="border-0 border-t border-solid border-divider pt-2"
+              :enabled="user.enabled"
+              :delete-disabled="user.id === currentUserId"
+              @edit="open('edit', user)"
+              @toggle="open('toggle', user)"
+              @delete="open('delete', user)"
+            />
+          </article>
+        </div>
+      </template>
+    </responsive-management-list>
     <a-modal v-model:visible="visible" width="min(520px, calc(100vw - 24px))" :title="title" :ok-text="title" :ok-button-props="{ status: action === 'delete' ? 'danger' : undefined }" :ok-loading="saving" @before-ok="save" @close="clearPasswords">
       <a-form v-if="action === 'create' || action === 'edit'" :model="form" layout="vertical">
         <a-form-item field="username" label="用户名">
@@ -87,18 +102,19 @@
 </template>
 
 <script setup lang="ts">
+import type { ManagementPageSize } from '@/utils/managementPage'
 import type { PanelUser } from '@/utils/panel'
 import { Message } from '@arco-design/web-vue'
-import { IconDelete, IconEdit, IconPlus, IconPoweroff } from '@arco-design/web-vue/es/icon'
+import { IconPlus } from '@arco-design/web-vue/es/icon'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { auth, AuthResponseError } from '@/utils/auth'
+import { useManagementPage } from '@/utils/managementPage'
 import { panel, panelTime } from '@/utils/panel'
 import '@arco-design/web-vue/es/message/style/css.js'
 
 const emit = defineEmits<{ sessionChanged: [] }>()
-const users = ref<PanelUser[]>([])
+const { result, pageSize, loading, loadPage } = useManagementPage(panel.users)
 const currentUserId = ref<number>()
-const loading = ref(false)
 const loadError = ref('')
 const visible = ref(false)
 const saving = ref(false)
@@ -121,17 +137,13 @@ function report(cause: unknown) {
     : '请求失败，请重试'
 }
 
-async function load() {
-  loading.value = true
+async function load(page?: number, size?: ManagementPageSize) {
   loadError.value = ''
   try {
-    users.value = await panel.users()
+    await loadPage(page, size)
   }
   catch (cause) {
     loadError.value = report(cause)
-  }
-  finally {
-    loading.value = false
   }
 }
 
