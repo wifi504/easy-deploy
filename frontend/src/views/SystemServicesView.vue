@@ -11,111 +11,121 @@
         刷新
       </a-button>
     </header>
-    <form class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_9rem_auto]" @submit.prevent="load(1)">
-      <a-input v-model="query" allow-clear aria-label="搜索服务" placeholder="服务名称或描述" @clear="load(1)" />
-      <a-select v-model="active" aria-label="运行状态筛选" @change="load(1)">
-        <a-option value="">
-          全部运行状态
-        </a-option>
-        <a-option v-for="(status, key) in activeStates" :key="key" :value="key">
-          {{ status.label }}
-        </a-option>
-      </a-select>
-      <a-select v-model="boot" aria-label="开机自启筛选" @change="load(1)">
-        <a-option value="">
-          全部自启状态
-        </a-option>
-        <a-option value="enabled">
-          已启用
-        </a-option>
-        <a-option value="disabled">
-          未启用
-        </a-option>
-        <a-option value="static">
-          静态
-        </a-option>
-        <a-option value="masked">
-          已屏蔽
-        </a-option>
-      </a-select>
-      <a-button type="primary" html-type="submit">
-        <template #icon>
-          <icon-search />
-        </template>
-        搜索
-      </a-button>
-    </form>
-    <a-alert v-if="listError" type="error">
-      {{ listError }}
-    </a-alert>
-    <responsive-management-list :loading="loading" :initial-loading="initialLoading" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
-      <template #table>
-        <a-table :data="result.items" :loading="loading || initialLoading" :pagination="false" row-key="name">
-          <template #columns>
-            <a-table-column title="服务">
-              <template #cell="{ record }">
-                <div class="[overflow-wrap:anywhere]">
-                  {{ record.name }}
-                </div>
-                <div v-if="record.description" class="text-xs text-[var(--color-text-2)]">
-                  {{ record.description }}
-                </div>
-              </template>
-            </a-table-column>
-            <a-table-column title="运行状态" :width="120">
-              <template #cell="{ record }">
-                <status-indicator v-bind="statusOf(activeStates, record.active)" />
-              </template>
-            </a-table-column>
-            <a-table-column title="开机自启" :width="120">
-              <template #cell="{ record }">
-                <status-indicator v-bind="statusOf(bootStates, record.boot)" />
-              </template>
-            </a-table-column>
-            <a-table-column title="操作" :width="115">
-              <template #cell="{ record }">
-                <a-button size="mini" @click="open(record.name)">
-                  <template #icon>
-                    <icon-file />
-                  </template>
-                  详情
-                </a-button>
-              </template>
-            </a-table-column>
-          </template>
-          <template #empty>
-            <a-empty v-if="!listError" description="暂无匹配的服务" />
-          </template>
-        </a-table>
-      </template>
-      <template #cards>
-        <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
-          <a-empty v-if="!loading && !listError && !result.items.length" class="col-span-full" description="暂无匹配的服务" />
-          <article v-for="item in result.items" :key="item.name" class="flex min-w-0 flex-col rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
-            <h2 class="m-0 text-sm font-semibold">
-              {{ item.name }}
-            </h2>
-            <p v-if="item.description" class="my-1 text-xs text-[var(--color-text-2)]">
-              {{ item.description }}
-            </p>
-            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              <span>运行状态 <status-indicator v-bind="statusOf(activeStates, item.active)" /></span>
-              <span>开机自启 <status-indicator v-bind="statusOf(bootStates, item.boot)" /></span>
+    <a-card class="min-w-0">
+      <div class="grid min-w-0 gap-4">
+        <div class="grid gap-2 @container">
+          <div class="grid gap-2 @min-[36rem]:grid-cols-[minmax(0,1fr)_18.5rem]">
+            <form class="flex min-w-0 gap-2" role="search" @submit.prevent="submitSearch()">
+              <a-input v-model="query" allow-clear aria-label="搜索服务" placeholder="服务名称或描述" @clear="submitSearch('')" />
+              <a-button type="primary" html-type="submit">
+                <template #icon>
+                  <icon-search />
+                </template>
+                搜索
+              </a-button>
+            </form>
+            <div class="grid min-w-0 grid-cols-2 gap-2">
+              <a-select v-model="active" aria-label="运行状态筛选" @change="load(1)">
+                <a-option value="">
+                  全部运行状态
+                </a-option>
+                <a-option v-for="(status, key) in activeStates" :key="key" :value="key">
+                  {{ status.label }}
+                </a-option>
+              </a-select>
+              <a-select v-model="boot" aria-label="开机自启筛选" @change="load(1)">
+                <a-option value="">
+                  全部自启状态
+                </a-option>
+                <a-option value="enabled">
+                  已启用
+                </a-option>
+                <a-option value="disabled">
+                  未启用
+                </a-option>
+                <a-option value="static">
+                  静态
+                </a-option>
+                <a-option value="masked">
+                  已屏蔽
+                </a-option>
+              </a-select>
             </div>
-            <div class="mt-auto pt-3">
-              <div class="border-0 border-t border-solid border-divider pt-2">
-                <a-button size="mini" @click="open(item.name)">
-                  <template #icon>
-                    <icon-file />
-                  </template>
-                  详情
-                </a-button>
-              </div>
-            </div>
-          </article>
+          </div>
         </div>
-      </template>
-    </responsive-management-list>
+        <a-alert v-if="listError" type="error">
+          {{ listError }}
+        </a-alert>
+        <responsive-management-list :loading="loading" :initial-loading="initialLoading" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
+          <template #table>
+            <a-table :data="result.items" :loading="loading || initialLoading" :pagination="false" row-key="name">
+              <template #columns>
+                <a-table-column title="服务">
+                  <template #cell="{ record }">
+                    <div class="[overflow-wrap:anywhere]">
+                      {{ record.name }}
+                    </div>
+                    <div v-if="record.description" class="text-xs text-[var(--color-text-2)]">
+                      {{ record.description }}
+                    </div>
+                  </template>
+                </a-table-column>
+                <a-table-column title="运行状态" :width="120">
+                  <template #cell="{ record }">
+                    <status-indicator v-bind="statusOf(activeStates, record.active)" />
+                  </template>
+                </a-table-column>
+                <a-table-column title="开机自启" :width="120">
+                  <template #cell="{ record }">
+                    <status-indicator v-bind="statusOf(bootStates, record.boot)" />
+                  </template>
+                </a-table-column>
+                <a-table-column title="操作" :width="115">
+                  <template #cell="{ record }">
+                    <a-button size="mini" @click="open(record.name)">
+                      <template #icon>
+                        <icon-file />
+                      </template>
+                      详情
+                    </a-button>
+                  </template>
+                </a-table-column>
+              </template>
+              <template #empty>
+                <a-empty v-if="!listError" description="暂无匹配的服务" />
+              </template>
+            </a-table>
+          </template>
+          <template #cards>
+            <div class="grid min-w-0 gap-3 @min-[38rem]:grid-cols-2">
+              <a-empty v-if="!loading && !listError && !result.items.length" class="col-span-full" description="暂无匹配的服务" />
+              <article v-for="item in result.items" :key="item.name" class="flex min-w-0 flex-col rounded-md border border-solid border-divider bg-surface p-3 [overflow-wrap:anywhere]">
+                <h2 class="m-0 text-sm font-semibold">
+                  {{ item.name }}
+                </h2>
+                <p v-if="item.description" class="my-1 text-xs text-[var(--color-text-2)]">
+                  {{ item.description }}
+                </p>
+                <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <span>运行状态 <status-indicator v-bind="statusOf(activeStates, item.active)" /></span>
+                  <span>开机自启 <status-indicator v-bind="statusOf(bootStates, item.boot)" /></span>
+                </div>
+                <div class="mt-auto pt-3">
+                  <div class="border-0 border-t border-solid border-divider pt-2">
+                    <a-button size="mini" @click="open(item.name)">
+                      <template #icon>
+                        <icon-file />
+                      </template>
+                      详情
+                    </a-button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </template>
+        </responsive-management-list>
+      </div>
+    </a-card>
     <a-drawer :visible="Boolean(selected)" width="min(42rem, 100vw)" :footer="false" :body-style="{ display: 'flex', flexDirection: 'column' }" :title="selected" @cancel="close">
       <a-alert v-if="detailError" type="error">
         {{ detailError }}
@@ -273,8 +283,8 @@ const runtimeActions = actions.filter(item => item.key !== 'enable' && item.key 
 const query = ref('')
 const active = ref('')
 const boot = ref('')
-let filters = { q: '', active: '', boot: '' }
-const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<SystemService>((page, size) => systemServices.list(page, size, filters))
+const submittedQuery = ref('')
+const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<SystemService>((page, size) => systemServices.list(page, size, { q: submittedQuery.value, active: active.value, boot: boot.value }))
 const listError = ref('')
 const detailError = ref('')
 const detailLoading = ref(false)
@@ -347,9 +357,12 @@ function message(error: unknown) {
     : '请求失败，请重试。'
 }
 
+function submitSearch(value = query.value) {
+  submittedQuery.value = value.trim()
+  void load(1)
+}
+
 async function load(page = result.value.page, size?: ManagementPageSize) {
-  if (page === 1)
-    filters = { q: query.value, active: active.value, boot: boot.value }
   listError.value = ''
   try {
     await loadPage(page, size)
