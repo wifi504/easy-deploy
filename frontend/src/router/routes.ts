@@ -11,6 +11,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/DashboardView.vue'),
   },
   {
+    path: '/general-settings',
+    name: 'general-settings',
+    component: () => import('@/views/GeneralSettingsView.vue'),
+  },
+  {
     path: '/ssh',
     name: 'ssh',
     component: () => import('@/views/SSHView.vue'),

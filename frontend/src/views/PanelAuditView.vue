@@ -96,6 +96,7 @@ import type { ManagementPageSize } from '@/utils/managementPage'
 import { IconRefresh } from '@arco-design/web-vue/es/icon'
 import { onMounted, ref } from 'vue'
 import { AuthResponseError } from '@/utils/auth'
+import { labels as hostSettingLabels } from '@/utils/hostSettings'
 import { useManagementPage } from '@/utils/managementPage'
 import { panel, panelTime } from '@/utils/panel'
 
@@ -106,8 +107,10 @@ const domains: Record<string, { label: string, color: string }> = {
   'ssh-config': { label: 'SSH 配置', color: 'cyan' },
   'firewall': { label: '防火墙', color: 'arcoblue' },
   'system-service': { label: '系统服务', color: 'green' },
+  'host-settings': { label: '通用设置', color: 'cyan' },
 }
 const actionLabels: Record<string, string> = {
+  ...hostSettingLabels,
   'create': '新增',
   'service-start': '启动服务',
   'service-stop': '停止服务',

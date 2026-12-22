@@ -55,6 +55,7 @@ const (
 	AuditSSHConfig     AuditDomain = "ssh-config"
 	AuditFirewall      AuditDomain = "firewall"
 	AuditSystemService AuditDomain = "system-service"
+	AuditHostSettings  AuditDomain = "host-settings"
 )
 
 func migratePanelUsers(db *sql.DB) error {

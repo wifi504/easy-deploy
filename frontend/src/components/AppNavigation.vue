@@ -1,6 +1,6 @@
 <template>
   <nav :aria-label="menu.label">
-    <a-menu :selected-keys="[String(route.name)]" @menu-item-click="navigate">
+    <a-menu v-model:open-keys="openKeys" :selected-keys="[String(route.name)]" @menu-item-click="navigate">
       <a-menu-item v-if="menu !== mainMenu" key="dashboard">
         <template #icon>
           <icon-arrow-left />
@@ -13,13 +13,24 @@
         </template>
         {{ item.label }}
       </a-menu-item>
+      <a-sub-menu v-if="menu === mainMenu" key="server-management" title="服务器管理">
+        <template #icon>
+          <icon-storage />
+        </template>
+        <a-menu-item v-for="item in serverItems" :key="item.name">
+          <template #icon>
+            <component :is="item.icon" />
+          </template>
+          {{ item.label }}
+        </a-menu-item>
+      </a-sub-menu>
     </a-menu>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconSafe, IconSettings, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
-import { computed } from 'vue'
+import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconSafe, IconSettings, IconStorage, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const emit = defineEmits<{ navigate: [] }>()
@@ -30,11 +41,21 @@ const mainMenu = {
   label: '主面板导航',
   items: [
     { name: 'dashboard', label: 'Dashboard', icon: IconDashboard },
-    { name: 'ssh', label: 'SSH / 系统用户管理', icon: IconCodeSquare },
-    { name: 'firewall', label: '防火墙管理', icon: IconSafe },
-    { name: 'system-services', label: '系统服务管理', icon: IconSettings },
   ],
 }
+const serverItems = [
+  { name: 'general-settings', label: '通用设置', icon: IconSettings },
+  { name: 'ssh', label: 'SSH / 系统用户管理', icon: IconCodeSquare },
+  { name: 'firewall', label: '防火墙管理', icon: IconSafe },
+  { name: 'system-services', label: '系统服务管理', icon: IconSettings },
+]
+
+const openKeys = ref<string[]>([])
+watch(() => route.name, (name) => {
+  if (serverItems.some(item => item.name === name))
+    openKeys.value = ['server-management']
+}, { immediate: true })
+
 const personalMenu = {
   label: '个人设置导航',
   items: [
