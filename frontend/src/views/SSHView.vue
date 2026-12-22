@@ -201,7 +201,7 @@
     <a-alert v-else-if="state" type="warning">
       当前主机未识别到 OpenSSH 服务端。
     </a-alert>
-    <a-modal v-model:visible="keysDialog" width="min(520px, calc(100vw - 24px))" :title="`管理公钥 · ${account}`" :footer="false">
+    <app-modal v-model:visible="keysDialog" :title="`管理公钥 · ${account}`" :footer="false">
       <a-button :disabled="!!keysError || keysLoading" @click="openChange('add-key')">
         添加公钥
       </a-button>
@@ -217,8 +217,8 @@
           删除
         </a-button>
       </div>
-    </a-modal>
-    <a-modal v-model:visible="createDialog" width="min(520px, calc(100vw - 24px))" title="新增系统用户" ok-text="创建用户" :ok-loading="saving" @before-ok="saveCreate">
+    </app-modal>
+    <app-modal v-model:visible="createDialog" title="新增系统用户" ok-text="创建用户" :ok-loading="saving" @before-ok="saveCreate">
       <a-form :model="newAccount" layout="vertical">
         <a-form-item label="用户名">
           <a-input v-model="newAccount.name" :max-length="32" autocomplete="off" />
@@ -230,8 +230,8 @@
       <a-alert v-if="actionError" type="error">
         {{ actionError }}
       </a-alert>
-    </a-modal>
-    <a-modal v-model:visible="sudoDialog" width="min(520px, calc(100vw - 24px))" :title="sudoTarget?.sudoEnabled ? '关闭 Sudo' : '启用 Sudo'" :ok-loading="saving" @before-ok="saveSudo">
+    </app-modal>
+    <app-modal v-model:visible="sudoDialog" :title="sudoTarget?.sudoEnabled ? '关闭 Sudo' : '启用 Sudo'" :ok-loading="saving" @before-ok="saveSudo">
       <p v-if="sudoTarget" class="m-0">
         {{ sudoTarget.sudoEnabled
           ? `将 ${sudoTarget.name} 移出 sudo 组。其他来源的 Sudo 权限可能仍有效。`
@@ -240,8 +240,8 @@
       <a-alert v-if="actionError" type="error" class="mt-3">
         {{ actionError }}
       </a-alert>
-    </a-modal>
-    <a-modal v-model:visible="deleteDialog" width="min(520px, calc(100vw - 24px))" title="删除系统用户" ok-text="删除用户" :ok-button-props="{ status: 'danger', disabled: deletion.nameConfirmation !== deleteTarget?.name }" :ok-loading="saving" @before-ok="saveDelete">
+    </app-modal>
+    <app-modal v-model:visible="deleteDialog" title="删除系统用户" ok-text="删除用户" :ok-button-props="{ status: 'danger', disabled: deletion.nameConfirmation !== deleteTarget?.name }" :ok-loading="saving" @before-ok="saveDelete">
       <template v-if="deleteTarget">
         <p class="mt-0">
           删除 {{ deleteTarget.name }}（UID {{ deleteTarget.uid }}）后，该用户将无法再登录主机。
@@ -264,8 +264,8 @@
           {{ actionError }}
         </a-alert>
       </template>
-    </a-modal>
-    <a-modal v-model:visible="dialog" width="min(520px, calc(100vw - 24px))" :title="dialogTitle" :ok-loading="saving" :ok-text="action === 'add-key' ? (change.challenge ? '验证并添加' : '生成验证码') : undefined" @before-ok="save">
+    </app-modal>
+    <app-modal v-model:visible="dialog" :title="dialogTitle" :ok-loading="saving" :ok-text="action === 'add-key' ? (change.challenge ? '验证并添加' : '生成验证码') : undefined" @before-ok="save">
       <a-form :model="change" layout="vertical">
         <a-form-item v-if="action === 'password'" label="新系统密码">
           <a-input-password v-model="change.systemPassword" autocomplete="new-password" />
@@ -316,8 +316,8 @@
       <a-alert v-if="actionError" type="error">
         {{ actionError }}
       </a-alert>
-    </a-modal>
-    <a-modal v-model:visible="policyDialog" width="min(520px, calc(100vw - 24px))" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : policyButtonLabels[policyAction]" :ok-loading="saving" @before-ok="savePolicy">
+    </app-modal>
+    <app-modal v-model:visible="policyDialog" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : policyButtonLabels[policyAction]" :ok-loading="saving" @before-ok="savePolicy">
       <a-alert v-if="policyBlocked" type="info">
         {{ policyBlocked }}
       </a-alert>
@@ -363,7 +363,7 @@
       <a-alert v-if="actionError" type="error">
         {{ actionError }}
       </a-alert>
-    </a-modal>
+    </app-modal>
   </div>
 </template>
 

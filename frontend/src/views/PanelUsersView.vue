@@ -72,7 +72,7 @@
         </div>
       </template>
     </responsive-management-list>
-    <a-modal v-model:visible="visible" width="min(520px, calc(100vw - 24px))" :title="title" :ok-text="title" :ok-button-props="{ status: action === 'delete' ? 'danger' : undefined }" :ok-loading="saving" @before-ok="save" @close="clearPasswords">
+    <app-modal v-model:visible="visible" :title="title" :ok-text="title" :ok-button-props="{ status: action === 'delete' ? 'danger' : undefined }" :ok-loading="saving" @before-ok="save" @close="clearPasswords">
       <a-form v-if="action === 'create' || action === 'edit'" :model="form" layout="vertical">
         <a-form-item field="username" label="用户名">
           <a-input v-model="form.username" :max-length="32" />
@@ -97,7 +97,7 @@
       <a-alert v-if="actionError" type="error" class="mt-3">
         {{ actionError }}
       </a-alert>
-    </a-modal>
+    </app-modal>
   </section>
 </template>
 

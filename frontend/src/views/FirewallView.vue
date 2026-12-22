@@ -311,7 +311,7 @@
         </a-tab-pane>
       </a-tabs>
     </a-card>
-    <a-modal v-model:visible="ruleFormOpen" width="min(480px, calc(100vw - 24px))" :title="operationLabels[operation]" ok-text="试用变更" :on-before-ok="saveRule" :mask-closable="false">
+    <app-modal v-model:visible="ruleFormOpen" :title="operationLabels[operation]" ok-text="试用变更" :on-before-ok="saveRule" :mask-closable="false">
       <p class="mt-0">
         试用变更会立即生效。请在 3 分钟内验证面板和 SSH 连接并确认保留，超时会自动回退。
       </p>
@@ -379,7 +379,7 @@
       <a-alert v-if="ruleFormError" type="error">
         {{ ruleFormError }}
       </a-alert>
-    </a-modal>
+    </app-modal>
   </section>
 </template>
 

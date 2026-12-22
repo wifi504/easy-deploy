@@ -220,7 +220,7 @@
         </log-viewer>
       </div>
     </a-drawer>
-    <a-modal v-model:visible="unitFilesVisible" width="min(50rem, calc(100vw - 2rem))" title="单元文件" :footer="false">
+    <app-modal v-model:visible="unitFilesVisible" width="56rem" title="单元文件" :footer="false">
       <a-skeleton v-if="unitFilesLoading" animation>
         <a-skeleton-line :rows="8" />
       </a-skeleton>
@@ -230,15 +230,15 @@
       <a-scrollbar v-else class="max-h-[65dvh] overflow-auto rounded-md border border-solid border-divider bg-surface">
         <pre class="m-0 p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"><code><template v-for="(part, index) in highlightedUnitFile" :key="index"><span v-if="part.color" :class="part.color">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></code></pre>
       </a-scrollbar>
-    </a-modal>
-    <a-modal :visible="Boolean(pending)" :title="actionLabel" :ok-text="actionLabel" :ok-loading="applying" :mask-closable="false" @cancel="cancelAction" @ok="apply">
+    </app-modal>
+    <app-modal :visible="Boolean(pending)" :title="actionLabel" :ok-text="actionLabel" :ok-loading="applying" :mask-closable="false" @cancel="cancelAction" @ok="apply">
       <p class="mt-0">
         {{ confirmation }}
       </p>
       <a-alert v-if="actionError" type="error">
         {{ actionError }}
       </a-alert>
-    </a-modal>
+    </app-modal>
   </section>
 </template>
 
