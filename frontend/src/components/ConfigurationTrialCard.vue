@@ -11,13 +11,13 @@
         </p>
       </div>
       <div class="ml-auto flex flex-wrap items-center gap-2">
-        <a-button size="small" :loading="busy" @click="$emit('rollback')">
+        <a-button type="secondary" size="mini" status="warning" :loading="busy" @click="$emit('rollback')">
           <template #icon>
             <icon-undo />
           </template>
           立即回退
         </a-button>
-        <a-button type="primary" size="small" :loading="busy" @click="$emit('confirm')">
+        <a-button type="secondary" size="mini" status="success" :loading="busy" @click="$emit('confirm')">
           <template #icon>
             <icon-check />
           </template>
