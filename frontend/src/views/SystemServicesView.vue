@@ -106,11 +106,25 @@
                 <p v-if="item.description" class="my-1 text-xs text-[var(--color-text-2)]">
                   {{ item.description }}
                 </p>
-                <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  <span>运行状态 <status-indicator v-bind="statusOf(activeStates, item.active)" /></span>
-                  <span>开机自启 <status-indicator v-bind="statusOf(bootStates, item.boot)" /></span>
-                </div>
-                <div class="mt-auto pt-3">
+                <dl class="m-0 mt-auto flex flex-wrap gap-x-4 gap-y-2 pt-3 text-sm">
+                  <div class="flex min-w-0 flex-[1_1_8rem] items-center gap-2">
+                    <dt class="shrink-0">
+                      运行状态
+                    </dt>
+                    <dd class="m-0 min-w-0">
+                      <status-indicator v-bind="statusOf(activeStates, item.active)" />
+                    </dd>
+                  </div>
+                  <div class="flex min-w-0 flex-[1_1_8rem] items-center gap-2">
+                    <dt class="shrink-0">
+                      开机自启
+                    </dt>
+                    <dd class="m-0 min-w-0">
+                      <status-indicator v-bind="statusOf(bootStates, item.boot)" />
+                    </dd>
+                  </div>
+                </dl>
+                <div class="pt-3">
                   <div class="border-0 border-t border-solid border-divider pt-2">
                     <a-button size="mini" @click="open(item.name)">
                       <template #icon>
