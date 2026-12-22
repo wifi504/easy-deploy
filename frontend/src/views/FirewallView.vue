@@ -140,7 +140,7 @@
       </div>
     </a-card>
     <disabled-action-hint v-else-if="native?.available?.length && !canManage" :reason="trialLockReason">
-      <a-button :class="{ 'pointer-events-none': !!trial }" class="justify-self-start" type="primary" :disabled="!!trial" @click="openRuleForm('initialize', native.available[0])">
+      <a-button :class="{ 'pointer-events-none': !!trial }" class="justify-self-start" type="secondary" size="mini" :disabled="!!trial" @click="openRuleForm('initialize', native.available[0])">
         <template #icon>
           <icon-plus />
         </template>

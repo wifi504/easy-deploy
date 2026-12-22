@@ -326,26 +326,54 @@ func (m *Manager) MarkEditableUFW(ctx context.Context, items []Rule) {
 		if err != nil {
 			continue
 		}
+		counts := make(map[RuleInput]int, len(rules))
+		for _, rule := range rules {
+			counts[rule]++
+		}
 		for i := range items {
 			row := &items[i]
-			if row.Source != "UFW" {
+			if row.Source != "UFW" || isUFWIPv6(*row) != (family == "v6") {
 				continue
 			}
-			ipv6 := strings.Contains(row.Protocol, "(v6)") || strings.Contains(row.Peer, "(v6)") || strings.Contains(row.Peer, ":") || strings.Contains(row.Port, "::")
-			if ipv6 != (family == "v6") {
-				continue
-			}
-			for _, rule := range rules {
-				if !matchesUFWRow(*row, rule) {
-					continue
-				}
-				if _, err := findUFWPosition(rules, rule); err == nil {
-					row.Editable = &rule
-				}
-				break
+			rule := ufwRowInput(*row)
+			if counts[rule] == 1 {
+				row.Editable = &rule
 			}
 		}
 	}
+}
+
+func isUFWIPv6(row Rule) bool {
+	return strings.Contains(row.Protocol, "(v6)") || strings.Contains(row.Peer, "(v6)") || strings.Contains(row.Peer, ":") || strings.Contains(row.Port, "::")
+}
+
+func MergeDualStackUFW(items []Rule) []Rule {
+	type pair struct{ v4, v6 int }
+	pairs := make(map[RuleInput]pair)
+	for _, row := range items {
+		if row.Source != "UFW" || row.Editable == nil || ufwFamily(*row.Editable) != "both" {
+			continue
+		}
+		key := *row.Editable
+		count := pairs[key]
+		if isUFWIPv6(row) {
+			count.v6++
+		} else {
+			count.v4++
+		}
+		pairs[key] = count
+	}
+	merged := items[:0]
+	for _, row := range items {
+		if row.Source == "UFW" && row.Editable != nil && pairs[*row.Editable] == (pair{v4: 1, v6: 1}) {
+			if isUFWIPv6(row) {
+				continue
+			}
+			row.Scope = "IPv4 + IPv6"
+		}
+		merged = append(merged, row)
+	}
+	return merged
 }
 
 func ufwFamily(rule RuleInput) string {
@@ -362,18 +390,20 @@ func ufwFamily(rule RuleInput) string {
 	return "v4"
 }
 
-func matchesUFWRow(row Rule, rule RuleInput) bool {
+func ufwRowInput(row Rule) RuleInput {
 	peer := strings.TrimSpace(strings.TrimSuffix(row.Peer, "(v6)"))
 	if peer == "Anywhere" || peer == "任意目标" {
 		peer = "any"
 	}
 	port, local := row.Port, row.ufwLocal
-	if address, value, ok := strings.Cut(port, " "); ok && rule.Direction == "in" {
+	if address, value, ok := strings.Cut(port, " "); ok && row.Direction == "in" {
 		local, port = address, value
 	}
-	return row.Direction == rule.Direction && row.Action == rule.Action && port == rule.Port && ufwTupleAddress(local) == rule.Local &&
-		strings.TrimSpace(strings.TrimSuffix(row.Protocol, "(v6)")) == rule.Protocol &&
-		ufwTupleAddress(peer) == rule.Peer && row.Description == rule.Remark
+	return RuleInput{
+		Direction: row.Direction, Action: row.Action, Port: port, Local: ufwTupleAddress(local),
+		Protocol: strings.TrimSpace(strings.TrimSuffix(row.Protocol, "(v6)")),
+		Peer:     ufwTupleAddress(peer), Remark: row.Description,
+	}
 }
 
 func (m *Manager) ensureUFWBoot(ctx context.Context, runtime string) error {

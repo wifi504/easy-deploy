@@ -105,6 +105,12 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 				return
 			}
 		}
+		if manager != nil && slices.ContainsFunc(snapshot.Backends, func(backend firewall.Backend) bool {
+			return backend.Name == "UFW" && backend.Runtime == "active"
+		}) {
+			manager.MarkEditableUFW(ctx, snapshot.Rules)
+			snapshot.Rules = firewall.MergeDualStackUFW(snapshot.Rules)
+		}
 		items, total := snapshot.Page(direction, offset, pageSize)
 		result := managementPageResult(page, pageSize, total, items)
 		result["backends"] = snapshot.Backends
@@ -139,11 +145,6 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 				if portErr == nil {
 					result["initialPorts"] = ports
 				}
-			}
-			if slices.ContainsFunc(snapshot.Backends, func(backend firewall.Backend) bool {
-				return backend.Name == "UFW" && backend.Runtime == "active"
-			}) {
-				manager.MarkEditableUFW(ctx, items)
 			}
 		}
 		c.JSON(http.StatusOK, result)

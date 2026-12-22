@@ -169,6 +169,14 @@ func TestUFWPositionPlanKeepsEachFamilyOrder(t *testing.T) {
 			t.Fatalf("ordinary UFW row stayed read-only: %+v", row)
 		}
 	}
+	snapshot := Snapshot{Rules: MergeDualStackUFW(rows)}
+	page, total := snapshot.Page("in", 2, 10)
+	if total != 3 || len(page) != 1 || page[0].Port != "10086" || page[0].Scope != "IPv4 + IPv6" {
+		t.Fatalf("dual-stack rules must be merged before pagination: total=%d, page=%+v", total, page)
+	}
+	if snapshot.Rules[1].Scope != "" || snapshot.Rules[1].Editable.Local != "10.10.10.12" {
+		t.Fatalf("address-scoped rule was changed by merging: %+v", snapshot.Rules[1])
+	}
 	rule := RuleInput{Direction: "in", Action: "allow", Protocol: "tcp", Port: "10086", Peer: "any"}
 	next := rule
 	next.Port = "10087"
