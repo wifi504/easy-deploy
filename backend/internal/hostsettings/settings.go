@@ -32,6 +32,7 @@ func New() *Settings {
 }
 
 type Action struct {
+	Name          string    `json:"name"`
 	Source        APTSource `json:"source"`
 	Operation     string    `json:"operation"`
 	Value         string    `json:"value"`
@@ -49,7 +50,8 @@ type Outcome struct {
 }
 
 var Labels = map[string]string{
-	"host-name": "修改主机名", "host-dns": "修改 DNS", "host-proxy": "修改系统代理",
+	"host-motd-add": "新增 MOTD 脚本", "host-motd-edit": "编辑 MOTD 脚本", "host-motd-delete": "删除 MOTD 脚本", "host-motd-toggle": "切换 MOTD 脚本",
+	"host-motd-static-add": "新增静态 MOTD", "host-motd-static-edit": "编辑静态 MOTD", "host-motd-static-delete": "删除静态 MOTD", "host-motd-static-convert": "静态 MOTD 转为 Shell", "host-name": "修改主机名", "host-dns": "修改 DNS", "host-proxy": "修改系统代理",
 	"time-zone": "修改时区", "time-sync": "切换自动同步", "time-servers": "修改 NTP 服务器", "time-clock": "手动校时",
 	"package-source-add": "新增第三方软件源", "package-source-delete": "删除第三方软件源",
 	"package-mirror": "切换软件源", "package-proxy": "修改包管理代理", "package-refresh": "刷新软件索引",

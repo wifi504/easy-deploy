@@ -11,6 +11,8 @@ import (
 )
 
 type Host struct {
+	MOTD            string   `json:"motd"`
+	MOTDError       string   `json:"motdError,omitempty"`
 	Hostname        string   `json:"hostname"`
 	CanHostname     bool     `json:"canHostname"`
 	DNS             []string `json:"dns"`
@@ -80,6 +82,10 @@ func (s *Settings) Host(ctx context.Context) Host {
 			}
 		}
 	}
+	h.MOTD, err = readMOTD(motdPath)
+	if err != nil {
+		h.MOTDError = err.Error()
+	}
 	return h
 }
 
@@ -140,6 +146,12 @@ func (s *Settings) applyHost(ctx context.Context, a Action) error {
 			return errors.New("请输入有效的主机名")
 		}
 		return s.command(ctx, "无法修改静态主机名", "hostnamectl", "--static", "set-hostname", "--", a.Value)
+	case "host-motd-add", "host-motd-edit", "host-motd-delete", "host-motd-toggle":
+		return s.applyMOTDScript(ctx, a)
+	case "host-motd-static-add", "host-motd-static-edit", "host-motd-static-delete", "host-motd-static-convert":
+		return s.applyStaticMOTD(ctx, a)
+	case "host-proxy":
+		return setSystemProxy(a)
 	case "host-dns":
 		if len(a.Servers) > 8 {
 			return errors.New("最多可指定 8 个 DNS 服务器")

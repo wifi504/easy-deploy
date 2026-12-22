@@ -60,8 +60,48 @@ func registerHostSettings(api *gin.RouterGroup, store *auth.Store) {
 		}
 		c.JSON(http.StatusOK, p)
 	})
+	group.GET("/motd", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		c.JSON(http.StatusOK, settings.MOTD(ctx))
+	})
+	group.GET("/motd/content", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		value, err := settings.MOTDContent(ctx, c.Query("id"))
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"text": value})
+	})
+	group.POST("/motd/preview", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
+		defer cancel()
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256*1024)
+		var request struct {
+			Regenerate bool                `json:"regenerate"`
+			Action     hostsettings.Action `json:"script"`
+		}
+		if c.ContentType() != "application/json" || c.ShouldBindJSON(&request) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的 MOTD 预览请求"})
+			return
+		}
+		var result hostsettings.MOTDPreview
+		var err error
+		if request.Regenerate {
+			result, err = settings.PreviewMOTD(ctx)
+		} else {
+			result, err = settings.TrialMOTD(ctx, request.Action)
+		}
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	})
 	group.POST("/actions", func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8*1024)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256*1024)
 		var a hostsettings.Action
 		if c.ContentType() != "application/json" || c.ShouldBindJSON(&a) != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的通用设置请求"})
@@ -111,6 +151,24 @@ func hostAuditText(a hostsettings.Action, label string) (target, detail string) 
 	detail = label
 	target = "软件包管理"
 	switch {
+	case strings.HasPrefix(a.Operation, "host-motd-"):
+		target = "MOTD"
+		if name, ok := strings.CutPrefix(a.ID, "script:"); ok && auditSettingValue.MatchString(name) {
+			target += " " + name
+		}
+		if strings.HasPrefix(a.Operation, "host-motd-static-") && auditSettingValue.MatchString(a.ID) {
+			target += " " + a.ID
+		}
+		if auditSettingValue.MatchString(a.Name) {
+			detail += "：" + a.Name
+		}
+		if a.Operation == "host-motd-toggle" {
+			if a.Enabled {
+				detail += "：开启"
+			} else {
+				detail += "：关闭"
+			}
+		}
 	case strings.HasPrefix(a.Operation, "host-"):
 		target = "基本主机设置"
 		if a.Operation == "host-name" && auditSettingValue.MatchString(a.Value) {

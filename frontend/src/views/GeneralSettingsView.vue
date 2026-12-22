@@ -338,6 +338,7 @@
         </section>
       </div>
     </a-card>
+    <motd-management-card :refresh-key="motdRefresh" />
 
     <app-modal v-model:visible="dialogOpen" :title="labels[operation]" :ok-text="isGrowth && !preview ? '预检' : '确认'" :mask-closable="false" :on-before-ok="apply" @cancel="form.proxyPassword = ''">
       <a-form :model="form" layout="vertical">
@@ -476,6 +477,7 @@ const groupUsage = computed(() => {
   return undefined
 })
 let requestID = 0
+const motdRefresh = ref(0)
 
 const elapsed = ref(0)
 let clockReceivedAt = 0
@@ -582,6 +584,7 @@ async function loadPackages(page = repoResult.value.page, size?: ManagementPageS
 
 async function refresh() {
   const id = ++requestID
+  motdRefresh.value++
   loading.value = true
   error.value = ''
   await Promise.allSettled([

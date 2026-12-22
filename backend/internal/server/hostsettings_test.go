@@ -21,3 +21,16 @@ func TestHostSettingsProxyAuditExcludesCredentials(t *testing.T) {
 		}
 	}
 }
+func TestMOTDScriptAuditExcludesSource(t *testing.T) {
+	a := hostsettings.Action{
+		Operation: "host-motd-edit",
+		ID:        "script:50-welcome",
+		Name:      "60-welcome",
+		Value:     "#!/bin/sh\nprintf private-motd\n",
+	}
+	target, detail := hostAuditText(a, hostsettings.Labels[a.Operation])
+	if !strings.Contains(target, "50-welcome") || !strings.Contains(detail, "60-welcome") ||
+		strings.Contains(target+detail, "private-motd") {
+		t.Fatalf("MOTD 审计目标或正文不符：%q %q", target, detail)
+	}
+}

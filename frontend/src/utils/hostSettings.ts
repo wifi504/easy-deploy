@@ -2,6 +2,8 @@ import type { ManagementPage } from '@/utils/managementPage'
 import { AuthResponseError } from '@/utils/auth'
 
 export interface HostSettings {
+  motd: string
+  motdError?: string
   hostname: string
   canHostname: boolean
   dns: string[] | null
@@ -90,7 +92,37 @@ export interface GrowthPreview {
   remaining: number
 }
 
+export interface MOTDEntry {
+  id: string
+  name: string
+  script: boolean
+  enabled: boolean
+  managed: boolean
+  toggleable: boolean
+  editable: boolean
+}
+
+export interface MOTDState {
+  dynamic: boolean
+  items: MOTDEntry[]
+}
+
+export interface MOTDPreview {
+  text: string
+  stderr?: string
+  failed?: boolean
+  truncated?: boolean
+}
+
 export const labels = {
+  'host-motd-static-add': '新增静态 MOTD',
+  'host-motd-static-edit': '编辑静态 MOTD',
+  'host-motd-static-delete': '删除静态 MOTD',
+  'host-motd-static-convert': '静态 MOTD 转为 Shell',
+  'host-motd-add': '新增 MOTD 脚本',
+  'host-motd-edit': '编辑 MOTD 脚本',
+  'host-motd-delete': '删除 MOTD 脚本',
+  'host-motd-toggle': '切换 MOTD 脚本',
   'host-name': '修改主机名',
   'host-dns': '修改 DNS',
   'host-proxy': '修改系统代理',
@@ -126,6 +158,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const hostSettings = {
+  motd: () => request<MOTDState>('/motd'),
+  motdContent: (id: string) => request<{ text: string }>(`/motd/content?${new URLSearchParams({ id })}`),
+  runMOTD: (input: { regenerate?: boolean, script?: { id?: string, value?: string } }) =>
+    request<MOTDPreview>('/motd/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
   host: () => request<HostSettings>('/host'),
   clock: () => request<ClockSettings>('/clock'),
   packages: (page: number, size: number) => request<ManagementPage<Repository> & { settings: PackageSettings }>(`/packages?${new URLSearchParams({
@@ -138,7 +178,7 @@ export const hostSettings = {
     addMiB: String(addMiB),
     filesystem: String(filesystem),
   })}`),
-  apply: (input: { operation: Operation, value?: string, id?: string, enabled?: boolean, servers?: string[], grow?: Growth, proxyUsername?: string, proxyPassword?: string, source?: { name: string, suite: string, components: string, keyring: string } }) =>
+  apply: (input: { operation: Operation, value?: string, id?: string, name?: string, enabled?: boolean, servers?: string[], grow?: Growth, proxyUsername?: string, proxyPassword?: string, source?: { name: string, suite: string, components: string, keyring: string } }) =>
     request<{ message?: string }>('/actions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
