@@ -2,13 +2,30 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
+@font-face {
+  font-family: 'Source Han Sans CN';
+  src: url('@fontpkg/source-han-sans-cn-vf/SourceHanSansCN-VF.ttf.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 250 900;
+  font-display: swap;
+  unicode-range: U+2E80-2FFF, U+3000-303F, U+31C0-31EF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF, U+20000-323AF;
+}
+
+:root {
+  --app-font-cjk: 'Source Han Sans CN', 'PingFang SC', 'Microsoft YaHei';
+  --app-font-sans: 'Inter Variable', var(--app-font-cjk), system-ui, sans-serif;
+  --app-font-mono: 'JetBrains Mono Variable', var(--app-font-cjk), ui-monospace, monospace;
+}
+
 body {
+  font-family: var(--app-font-sans);
   --app-canvas: var(--color-fill-2);
   --log-background: var(--color-fill-1);
   --log-error: rgb(var(--danger-7));
   --log-warning: rgb(var(--warning-8));
   --log-info: rgb(var(--primary-7));
   --log-muted: var(--color-text-2);
+  --code-value: rgb(var(--success-7));
   background-color: var(--app-canvas);
   color: var(--color-text-1);
 }
@@ -19,9 +36,16 @@ body[arco-theme='dark'] {
   --log-error: rgb(var(--danger-4));
   --log-warning: rgb(var(--warning-4));
   --log-info: rgb(var(--primary-4));
+  --code-value: rgb(var(--success-4));
+}
+
+code, kbd, pre, samp {
+  font-family: var(--app-font-mono);
 }
 
 @theme inline {
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
   --color-canvas: var(--app-canvas);
   --color-surface: var(--color-bg-1);
   --color-divider: var(--color-border-2);

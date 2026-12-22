@@ -28,6 +28,7 @@
           :key="String(row.key)"
           :ref="measureRow"
           :data-index="row.index"
+          :class="{ invisible: follow && !initiallyPositioned }"
           class="absolute inset-x-0 top-0 px-3 py-px whitespace-pre-wrap font-mono leading-relaxed [overflow-wrap:anywhere]"
           :style="{ transform: `translateY(${row.start}px)` }"
         >
@@ -45,7 +46,7 @@
 <script setup lang="ts" generic="Entry extends { cursor: string, message: string, priority?: string }">
 import type { ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { computed, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
 const props = withDefaults(defineProps<{ entries: readonly Entry[], label: string, follow?: boolean, emptyText?: string }>(), {
   emptyText: '暂无日志',
@@ -54,6 +55,10 @@ const props = withDefaults(defineProps<{ entries: readonly Entry[], label: strin
 const emit = defineEmits<{ 'update:follow': [follow: boolean], 'reachStart': [] }>()
 
 const content = useTemplateRef<HTMLDivElement>('content')
+const initiallyPositioned = ref(false)
+let positioningInitially = false
+let followFrame = 0
+let lastFrameTime = 0
 const virtualizer = useVirtualizer(computed(() => {
   const entries = props.entries
   return {
@@ -63,15 +68,90 @@ const virtualizer = useVirtualizer(computed(() => {
     estimateSize: () => 22,
     overscan: 8,
     anchorTo: 'end',
-    followOnAppend: props.follow,
-    scrollEndThreshold: 16,
+    // 缓存裁剪时锚定可见行，跟随滚动交由逐帧动画处理。
+    scrollEndThreshold: -1,
   }
 }))
 
-watch(() => props.follow, (follow) => {
-  if (follow)
-    virtualizer.value.scrollToEnd()
+function stopFollowing() {
+  window.cancelAnimationFrame(followFrame)
+  followFrame = 0
+  lastFrameTime = 0
+}
+
+function scheduleFollow() {
+  if (!props.follow || !props.entries.length || followFrame || positioningInitially)
+    return
+  followFrame = window.requestAnimationFrame(scrollTowardLatest)
+}
+
+function scrollTowardLatest(now: number) {
+  followFrame = 0
+  const viewport = content.value?.parentElement
+  if (!props.follow || !viewport)
+    return
+
+  if (!initiallyPositioned.value) {
+    positioningInitially = true
+    virtualizer.value.scrollToEnd({
+      behavior: 'instant',
+      onSettled: () => {
+        positioningInitially = false
+        initiallyPositioned.value = true
+        scheduleFollow()
+      },
+    })
+    return
+  }
+
+  const remaining = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+  if (remaining <= 0.5) {
+    lastFrameTime = 0
+    return
+  }
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    viewport.scrollTop += remaining
+    return
+  }
+
+  // 根据当前测量高度逐帧追踪底部，避免折行高度变化时重启动画。
+  const elapsed = lastFrameTime
+    ? Math.min(now - lastFrameTime, 32)
+    : 16
+  lastFrameTime = now
+  const step = Math.max(1, remaining * (1 - Math.exp(-elapsed / 100)))
+  viewport.scrollTop += Math.min(remaining, step)
+  scheduleFollow()
+}
+
+watch([
+  () => props.follow,
+  () => props.entries.at(-1)?.cursor,
+], ([follow, latest], [wasFollowing]) => {
+  if (follow) {
+    scheduleFollow()
+    return
+  }
+
+  stopFollowing()
+  const viewport = content.value?.parentElement
+  if (wasFollowing && positioningInitially && viewport)
+    virtualizer.value.scrollToOffset(viewport.scrollTop)
+  if (latest)
+    initiallyPositioned.value = true
+}, { flush: 'post', immediate: true })
+
+watch(content, (element, _, onCleanup) => {
+  if (!element?.parentElement)
+    return
+  const observer = new ResizeObserver(scheduleFollow)
+  observer.observe(element)
+  observer.observe(element.parentElement)
+  onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
+
+onBeforeUnmount(stopFollowing)
 
 const levels = /\[(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERR(?:OR)?|FATAL|CRIT(?:ICAL)?|ALERT|EMERG(?:ENCY)?)\]|^(TRACE|DEBUG|INFO|NOTICE|WARN(?:ING)?|ERR(?:OR)?|FATAL|CRIT(?:ICAL)?|ALERT|EMERG(?:ENCY)?)(?=[\s:])/gi
 

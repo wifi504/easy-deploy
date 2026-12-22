@@ -228,7 +228,7 @@
         {{ unitFilesError }}
       </a-alert>
       <a-scrollbar v-else class="max-h-[65dvh] overflow-auto rounded-md border border-solid border-divider bg-surface">
-        <pre class="m-0 p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{{ unitFilesContent }}</pre>
+        <pre class="m-0 p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"><code><template v-for="(part, index) in highlightedUnitFile" :key="index"><span v-if="part.color" :class="part.color">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></code></pre>
       </a-scrollbar>
     </a-modal>
     <a-modal :visible="Boolean(pending)" :title="actionLabel" :ok-text="actionLabel" :ok-loading="applying" :mask-closable="false" @cancel="cancelAction" @ok="apply">
@@ -296,6 +296,38 @@ const actionError = ref('')
 const unitFilesVisible = ref(false)
 const unitFilesLoading = ref(false)
 const unitFilesContent = ref('')
+const highlightedUnitFile = computed(() =>
+  unitFilesContent.value.split(/(\r\n|[\r\n])/).flatMap((line, index) => {
+    if (index % 2 === 1) {
+      return [
+        { text: line },
+      ]
+    }
+    if (/^\s*[#;]/.test(line)) {
+      return [
+        { text: line, color: 'text-[var(--log-muted)]' },
+      ]
+    }
+    if (/^\s*\[[^\]]+\]\s*$/.test(line)) {
+      return [
+        { text: line, color: 'font-semibold text-[var(--log-info)]' },
+      ]
+    }
+
+    const assignment = /^(\s*[A-Z][A-Z0-9]*)(\s*=)(.*)$/i.exec(line)
+    if (!assignment) {
+      return [
+        { text: line },
+      ]
+    }
+
+    return [
+      { text: assignment[1], color: 'text-[var(--log-warning)]' },
+      { text: assignment[2] },
+      { text: assignment[3], color: 'text-[var(--code-value)]' },
+    ]
+  }),
+)
 const unitFilesError = ref('')
 let unitFilesRequest = 0
 const actionLabel = computed(() => actions.find(action => action.key === pending.value)?.label ?? '')
