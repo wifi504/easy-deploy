@@ -154,6 +154,38 @@ func TestManagedFileDirectoryPagination(t *testing.T) {
 	}
 }
 
+func TestResolveFilePath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nested", "file.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager := &fileManager{base: dir}
+	router := gin.New()
+	router.GET("/resolve-path", manager.resolveFilePath)
+	for _, test := range []struct {
+		path      string
+		directory bool
+	}{
+		{"/", true},
+		{"/nested", true},
+		{"/nested/file.txt", false},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/resolve-path?path="+test.path, nil))
+		var result struct {
+			Path      string
+			Directory bool
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != http.StatusOK ||
+			result.Path != test.path || result.Directory != test.directory {
+			t.Fatalf("%s: %d %s", test.path, response.Code, response.Body.String())
+		}
+	}
+}
+
 func TestManagedLinkTarget(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "nested"), 0o755); err != nil {

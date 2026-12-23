@@ -12,8 +12,14 @@
       </a-button>
     </div>
     <a-card :title="isPicker ? '选择目标位置' : '服务器文件'">
-      <template v-if="!isPicker" #extra>
-        <div class="flex flex-wrap items-center gap-2">
+      <template #extra>
+        <a-button v-if="isPicker" type="primary" size="small" :disabled="pickerDisabled || loading || !!listError" @click="openAction('mkdir')">
+          <template #icon>
+            <icon-plus />
+          </template>
+          创建文件夹
+        </a-button>
+        <div v-else class="flex flex-wrap items-center gap-2">
           <div v-if="pendingFiles.size" class="inline-flex items-center gap-1">
             <a-button size="small" :loading="pasting" :disabled="!canPasteInto(directory)" @click="pasteFiles(directory)">
               <template #icon>
@@ -21,11 +27,15 @@
               </template>
               粘贴 ({{ pendingFiles.size }})
             </a-button>
-            <a-button type="text" size="small" :disabled="pasting" aria-label="取消待粘贴操作" title="取消待粘贴操作" @click="pendingFiles.clear()">
-              <template #icon>
-                <icon-close />
-              </template>
-            </a-button>
+            <a-tooltip content="取消待粘贴操作">
+              <span class="inline-flex [&>button:disabled]:pointer-events-none">
+                <a-button type="text" size="small" :disabled="pasting" aria-label="取消待粘贴操作" @click="pendingFiles.clear()">
+                  <template #icon>
+                    <icon-close />
+                  </template>
+                </a-button>
+              </span>
+            </a-tooltip>
           </div>
           <a-dropdown trigger="click" @select="selectCreateAction">
             <a-button type="primary" size="small">
@@ -45,29 +55,44 @@
               <a-doption value="upload">
                 上传文件
               </a-doption>
+              <a-doption value="upload-directory">
+                上传文件夹
+              </a-doption>
             </template>
           </a-dropdown>
         </div>
       </template>
       <div class="mb-4 flex items-center gap-2">
         <div class="flex shrink-0 items-center gap-1">
-          <a-button :disabled="historyIndex === 0" aria-label="后退" title="后退" @click="stepHistory(-1)">
-            <template #icon>
-              <icon-arrow-left />
-            </template>
-          </a-button>
-          <a-button :disabled="historyIndex >= directoryHistory.length - 1" aria-label="前进" title="前进" @click="stepHistory(1)">
-            <template #icon>
-              <icon-arrow-right />
-            </template>
-          </a-button>
-          <a-button :disabled="directory === '/'" aria-label="上一级目录" title="上一级目录" @click="navigate(parentDirectory)">
-            <template #icon>
-              <icon-arrow-up />
-            </template>
-          </a-button>
+          <a-tooltip content="后退">
+            <span class="inline-flex [&>button:disabled]:pointer-events-none">
+              <a-button :disabled="historyIndex === 0" aria-label="后退" @click="stepHistory(-1)">
+                <template #icon>
+                  <icon-arrow-left />
+                </template>
+              </a-button>
+            </span>
+          </a-tooltip>
+          <a-tooltip content="前进">
+            <span class="inline-flex [&>button:disabled]:pointer-events-none">
+              <a-button :disabled="historyIndex >= directoryHistory.length - 1" aria-label="前进" @click="stepHistory(1)">
+                <template #icon>
+                  <icon-arrow-right />
+                </template>
+              </a-button>
+            </span>
+          </a-tooltip>
+          <a-tooltip content="上一级目录">
+            <span class="inline-flex [&>button:disabled]:pointer-events-none">
+              <a-button :disabled="directory === '/'" aria-label="上一级目录" @click="navigate(parentDirectory)">
+                <template #icon>
+                  <icon-arrow-up />
+                </template>
+              </a-button>
+            </span>
+          </a-tooltip>
         </div>
-        <a-input v-if="editingPath" ref="pathField" v-model="pathInput" aria-label="目录路径" @press-enter="navigate(pathInput)" @keydown.esc.stop="editingPath = false" @blur="editingPath = false" />
+        <a-input v-if="editingPath" ref="pathField" v-model="pathInput" aria-label="路径" @press-enter="navigate(pathInput)" @paste="pastePath" @keydown.esc.stop="editingPath = false" @blur="editingPath = false" />
         <div v-else class="flex min-h-8 min-w-0 flex-1 cursor-text items-center rounded border border-solid border-divider bg-[var(--color-fill-2)] px-2" @click="editPath">
           <a-scrollbar ref="pathScrollbar" hide outer-class="min-w-0 flex-1" class="overflow-x-auto overflow-y-hidden" @wheel="scrollPath">
             <div ref="pathContent" class="flex w-max min-w-full items-center whitespace-nowrap">
@@ -79,14 +104,18 @@
                   <span v-else aria-current="location">{{ crumb.name }}</span>
                 </a-breadcrumb-item>
               </a-breadcrumb>
-              <button type="button" class="min-h-8 min-w-4 flex-1 cursor-text border-0 bg-transparent" aria-label="编辑目录路径" title="编辑目录路径" />
+              <a-tooltip content="编辑目录路径">
+                <button type="button" class="min-h-8 min-w-4 flex-1 cursor-text border-0 bg-transparent" aria-label="编辑目录路径" />
+              </a-tooltip>
             </div>
           </a-scrollbar>
-          <a-button type="text" size="mini" class="shrink-0" aria-label="复制路径" title="复制路径" @click.stop="copyText(directory, '已复制路径')">
-            <template #icon>
-              <icon-copy />
-            </template>
-          </a-button>
+          <a-tooltip content="复制路径">
+            <a-button type="text" size="mini" class="shrink-0" aria-label="复制路径" @click.stop="copyText(directory, '已复制路径')">
+              <template #icon>
+                <icon-copy />
+              </template>
+            </a-button>
+          </a-tooltip>
         </div>
       </div>
       <a-alert v-if="listError" class="mb-3" type="error">
@@ -117,8 +146,11 @@
         <a-button size="small" status="danger" :disabled="!selectedEntries.size || busy" @click="openBatchAction('delete')">
           删除
         </a-button>
-        <a-button size="small" disabled>
+        <a-button size="small" :disabled="!canTransferSelection || busy" @click="openArchive('compress')">
           压缩
+        </a-button>
+        <a-button size="small" :loading="batchSizeLoading" :disabled="!canTransferSelection || busy || !selectedDirectories.length" @click="calculateSelectedSizes">
+          计算
         </a-button>
         <span v-if="selectedEntries.size" class="text-sm text-[var(--color-text-2)]">已选 {{ selectedEntries.size }} 项</span>
       </div>
@@ -134,7 +166,7 @@
         @page-size-change="refresh(1, $event)"
       >
         <template #table>
-          <a-table :data="result.items" :columns="visibleColumns" :loading="loading || initialLoading" :pagination="false" :row-class="highlightedRow" row-key="name">
+          <a-table :data="result.items" :columns="visibleColumns" :loading="loading || initialLoading" :pagination="false" :row-class="highlightedRow" table-layout-fixed row-key="name">
             <template #name-title>
               <file-sort-menu v-model="nameSort" label="名称" />
             </template>
@@ -145,11 +177,11 @@
               <div class="flex min-w-0 items-center gap-3" :data-focused-file="record.name === focusedFile ? '' : undefined">
                 <a-checkbox v-if="isPicker && canSelectKind(record.kind)" class="shrink-0" :model-value="selection.includes(entryPath(record.name))" :disabled="pickerDisabled" :aria-label="`选择 ${record.name}`" @change="selectLocation(entryPath(record.name))" />
                 <a-checkbox v-else-if="!isPicker && canBatchSelect(record)" class="shrink-0" :model-value="selectedEntries.has(record.name)" :disabled="busy" :aria-label="`选择 ${record.name}`" @change="toggleEntry(record, !!$event)" />
-                <button v-if="canOpen(record)" type="button" class="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" @click="openEntry(record)">
+                <button v-if="canOpen(record)" type="button" class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :aria-label="record.name" @click="openEntry(record)">
                   <component :is="record.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
-                  <span class="truncate" :title="record.name">{{ record.name }}</span>
+                  <file-name-text :name="record.name" />
                 </button>
-                <span v-else class="break-all">{{ record.name }}</span>
+                <file-name-text v-else :name="record.name" />
               </div>
             </template>
             <template #kind="{ record }">
@@ -167,7 +199,7 @@
               {{ formatDate(record.modified) }}
             </template>
             <template #actions="{ record }">
-              <file-entry-actions :kind="record.kind" :download-url="fileURL('content', entryPath(record.name))" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" />
+              <file-entry-actions :name="record.name" :kind="record.kind" :download-url="fileURL('content', entryPath(record.name))" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" />
             </template>
           </a-table>
         </template>
@@ -178,12 +210,12 @@
           </div>
           <div v-if="result.items.length" class="grid gap-3 sm:grid-cols-2">
             <a-card v-for="entry in result.items" :key="entry.name" size="small" class="min-w-0" :class="{ 'bg-[var(--color-primary-light-1)]!': entry.name === focusedFile }" :data-focused-file="entry.name === focusedFile ? '' : undefined">
-              <button v-if="canOpen(entry)" type="button" class="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" @click="openEntry(entry)">
+              <button v-if="canOpen(entry)" type="button" class="flex w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :aria-label="entry.name" @click="openEntry(entry)">
                 <component :is="entry.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
-                <span class="truncate" :title="entry.name">{{ entry.name }}</span>
+                <file-name-text :name="entry.name" />
               </button>
-              <div v-else class="break-all font-semibold">
-                {{ entry.name }}
+              <div v-else class="flex min-w-0 font-semibold">
+                <file-name-text :name="entry.name" />
               </div>
               <div class="my-2 flex flex-wrap gap-x-3 text-xs text-[var(--color-text-2)]">
                 <span>{{ kindLabels[entry.kind] }}</span>
@@ -197,7 +229,7 @@
                 <a-checkbox :model-value="selection.includes(entryPath(entry.name))" :disabled="pickerDisabled" :aria-label="`选择 ${entry.name}`" @change="selectLocation(entryPath(entry.name))" />
               </div>
               <div v-else-if="!isPicker" class="flex items-center gap-2 border-0 border-t border-solid border-divider pt-2">
-                <file-entry-actions :kind="entry.kind" :download-url="fileURL('content', entryPath(entry.name))" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" />
+                <file-entry-actions :name="entry.name" :kind="entry.kind" :download-url="fileURL('content', entryPath(entry.name))" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" />
                 <a-checkbox v-if="canBatchSelect(entry)" class="ml-auto" :model-value="selectedEntries.has(entry.name)" :disabled="busy" :aria-label="`选择 ${entry.name}`" @change="toggleEntry(entry, !!$event)" />
               </div>
             </a-card>
@@ -207,6 +239,14 @@
       </responsive-management-list>
     </a-card>
 
+    <file-archive-dialog
+      v-if="archiveAction"
+      :action="archiveAction.action"
+      :paths="archiveAction.paths"
+      :destination="archiveAction.destination"
+      @close="archiveAction = undefined"
+      @submitted="archiveSubmitted"
+    />
     <app-modal :visible="!!detailsEntry" :title="editingPermissions ? '编辑权限' : '文件属性'" width="min(42rem, 94vw)" :mask-closable="false" @cancel="closeDetails">
       <card-skeleton v-if="detailsLoading" :widths="['54%', '83%', '45%']" />
       <a-alert v-else-if="detailsError" type="error">
@@ -297,7 +337,8 @@
       :visible="!!action"
       :title="action ? actionTitles[action] : ''"
       :width="action === 'move' ? 'min(64rem, 94vw)' : undefined"
-      :ok-button-props="{ disabled: action === 'move' && !moveSelection.length || action === 'upload' && (uploadScanning || !uploads.length) }"
+      :ok-text="isUploadAction ? uploadButtonText : undefined"
+      :ok-button-props="{ disabled: action === 'move' && !moveSelection.length || isUploadAction && (uploadScanning || !uploads.length) }"
       :ok-loading="busy"
       :mask-closable="false"
       @cancel="closeAction"
@@ -310,8 +351,8 @@
         </p>
       </template>
       <a-form v-else-if="action !== 'delete'" layout="vertical" :model="{ destination }">
-        <a-form-item v-if="action === 'upload'" label="选择文件" required>
-          <file-upload-dropzone v-model="uploads" v-model:scanning="uploadScanning" :disabled="busy" />
+        <a-form-item v-if="isUploadAction" :label="action === 'upload-directory' ? '选择文件夹' : '选择文件'" required>
+          <file-upload-dropzone v-model="uploads" v-model:scanning="uploadScanning" :mode="action === 'upload-directory' ? 'directory' : 'files'" :disabled="busy" />
           <template #extra>
             单个文件最多 512 MiB。
           </template>
@@ -362,12 +403,16 @@
     >
       <template #title>
         <div class="flex min-w-0 items-center gap-1">
-          <span class="truncate" :title="openedName">{{ openedName }}</span>
-          <a-button type="text" size="mini" class="shrink-0" aria-label="复制文件名" title="复制文件名" @click="copyText(openedName, '已复制文件名')">
-            <template #icon>
-              <icon-copy />
-            </template>
-          </a-button>
+          <a-tooltip :content="openedName" content-class="wrap-anywhere">
+            <span class="truncate">{{ openedName }}</span>
+          </a-tooltip>
+          <a-tooltip content="复制文件名">
+            <a-button type="text" size="mini" class="shrink-0" aria-label="复制文件名" @click="copyText(openedName, '已复制文件名')">
+              <template #icon>
+                <icon-copy />
+              </template>
+            </a-button>
+          </a-tooltip>
         </div>
       </template>
       <card-skeleton v-if="previewLoading" :widths="['42%', '70%', '63%']" />
@@ -386,12 +431,14 @@
         empty-text="无文本内容"
         @reach-start="loadOlderTextLines"
       >
-        <template v-if="textLinesBefore || textLinesError" #notice>
-          <div class="mb-2 flex items-center gap-2">
-            <a-button v-if="textLinesBefore" type="text" size="small" :loading="textLinesLoading" @click="loadOlderTextLines">
-              加载更早内容
-            </a-button>
-            <span v-if="textLinesError" class="text-sm text-[rgb(var(--danger-6))]" role="alert">{{ textLinesError }}</span>
+        <template #notice>
+          <div class="mb-2 grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+            <span class="min-w-0 text-sm text-[var(--color-text-2)]">文件过大，将以日志方式流式预览，仅可查看！</span>
+            <label class="flex items-center gap-2 whitespace-nowrap">
+              实时跟随
+              <a-switch v-model="followTextEnd" size="small" aria-label="实时跟随文件内容" />
+            </label>
+            <span v-if="textLinesError" class="col-span-full text-sm text-[rgb(var(--danger-6))]" role="alert">{{ textLinesError }}</span>
           </div>
         </template>
       </log-viewer>
@@ -413,6 +460,7 @@ import { Message } from '@arco-design/web-vue'
 import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDown, IconFile, IconFolder, IconPaste, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { archiveFormat } from '@/utils/fileArchives'
 import { fileLanguage } from '@/utils/fileLanguage'
 import { useManagementPage } from '@/utils/managementPage'
 
@@ -483,11 +531,12 @@ const permissionBits = computed(() => editingPermissions.value
   : details.value?.mode ?? 0)
 const directorySizes = reactive<Record<string, number>>({})
 const sizeLoading = reactive<Record<string, boolean>>({})
+const batchSizeLoading = ref(false)
 const detailsError = ref('')
 const detailsLoading = ref(false)
 let detailsRequest: AbortController | undefined
 type EntryAction = 'rename' | 'move' | 'delete'
-type FileAction = EntryAction | 'mkdir' | 'create' | 'upload'
+type FileAction = EntryAction | 'mkdir' | 'create' | 'upload' | 'upload-directory'
 type Preview = { kind: 'text', text: string, encoding: string, version: string } | { kind: 'image' | 'video' | 'binary' | 'text-lines' }
 interface TextLine {
   cursor: string
@@ -530,6 +579,8 @@ const directoryHistory = ref([directory.value])
 const historyIndex = ref(0)
 const listError = ref('')
 const action = ref<FileAction>()
+const isUploadAction = computed(() => action.value === 'upload' || action.value === 'upload-directory')
+const archiveAction = ref<{ action: 'compress' | 'extract', paths: string[], destination: string, batch: boolean }>()
 const forceDelete = ref(false)
 const pendingFiles = reactive(new Map<string, 'copy' | 'cut'>())
 const pasting = ref(false)
@@ -539,8 +590,17 @@ const canTransferSelection = computed(() => selectedEntries.size > 0 && [
   ...selectedEntries.values(),
 ].every(entry => entry.kind !== 'symlink'))
 const batchTargets = ref<FileEntry[]>([])
+const selectedDirectories = computed(() => [
+  ...selectedEntries.values(),
+].filter(entry => entry.kind === 'directory'))
 const destination = ref('')
 const uploads = ref<{ path: string, file?: File }[]>([])
+const uploadButtonText = computed(() => {
+  const count = uploads.value.filter(entry => entry.file).length
+  return count === 0 && action.value === 'upload-directory' && uploads.value.length
+    ? '上传文件夹'
+    : `上传 ${count} 个文件`
+})
 const uploadScanning = ref(false)
 const busy = ref(false)
 const actionError = ref('')
@@ -564,6 +624,68 @@ const language = computed(() => fileLanguage(openedPath.value, preview.value?.ki
   : ''))
 const mediaURL = computed(() => fileURL('content', openedPath.value, { preview: 'true' }))
 
+watch([
+  openedPath,
+  () => preview.value?.kind,
+  followTextEnd,
+], ([location, kind, following], [, previousKind], onCleanup) => {
+  if (kind !== 'text-lines' || !following)
+    return
+
+  const request = new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  onCleanup(() => {
+    request.abort()
+    clearTimeout(timer)
+  })
+
+  async function refreshTail() {
+    try {
+      const page = await readTextLines(location, request.signal)
+      if (request.signal.aborted || !followTextEnd.value)
+        return
+
+      const first = page.entries[0]?.cursor
+      const last = page.entries.at(-1)?.cursor
+      const previousLast = textLines.value.at(-1)?.cursor
+      const overlap = first === undefined || last === undefined
+        || (previousLast !== undefined && Number(last) < Number(previousLast))
+        ? -1
+        : textLines.value.findIndex(line => line.cursor === first)
+      if (overlap < 0) {
+        textLines.value = page.entries
+        textLinesBefore.value = page.before ?? ''
+      }
+      else {
+        const retained = [
+          ...textLines.value.slice(0, overlap),
+          ...page.entries,
+        ]
+        const skipped = retained.length - 2000
+        textLines.value = skipped > 0
+          ? retained.slice(skipped)
+          : retained
+        if (skipped > 0)
+          textLinesBefore.value = textLines.value[0]?.cursor ?? ''
+      }
+      textLinesError.value = ''
+    }
+    catch (error) {
+      if (!request.signal.aborted)
+        textLinesError.value = message(error)
+    }
+    finally {
+      if (!request.signal.aborted)
+        timer = setTimeout(refreshTail, 1000)
+    }
+  }
+
+  if (previousKind === 'text-lines')
+    void refreshTail()
+  else
+    timer = setTimeout(refreshTail, 1000)
+})
+
 const kindLabels = {
   directory: '目录',
   file: '文件',
@@ -571,12 +693,13 @@ const kindLabels = {
   special: '特殊文件',
 }
 const actionTitles = {
-  rename: '重命名',
-  move: '移动',
-  delete: '删除',
-  mkdir: '新建目录',
-  create: '新建文件',
-  upload: '上传文件',
+  'rename': '重命名',
+  'move': '移动',
+  'delete': '删除',
+  'mkdir': '新建目录',
+  'create': '新建文件',
+  'upload': '上传文件',
+  'upload-directory': '上传文件夹',
 }
 const nameSort = ref<'asc' | 'desc' | 'none'>('asc')
 const typeSort = ref<'asc' | 'desc' | 'none'>('asc')
@@ -745,9 +868,44 @@ async function calculateSize(location: string) {
   }
 }
 
+async function calculateSelectedSizes() {
+  if (batchSizeLoading.value || !canTransferSelection.value)
+    return
+
+  const paths = selectedDirectories.value.map(entry => entryPath(entry.name))
+  batchSizeLoading.value = true
+  try {
+    for (const location of paths)
+      await calculateSize(location)
+  }
+  finally {
+    batchSizeLoading.value = false
+  }
+}
+
 let locateFocusedFile = false
 let linkRequest: AbortController | undefined
-const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<FileEntry>(async (page, size) => {
+interface ResolvedFilePath {
+  path: string
+  directory: boolean
+}
+
+async function resolvePath(location: string, signal?: AbortSignal) {
+  const response = await checked(await fetch(fileURL('resolve-path', location), { signal }))
+  return await response.json() as ResolvedFilePath
+}
+
+function resolvedPathQuery(target: ResolvedFilePath) {
+  if (target.directory)
+    return { path: target.path }
+  const slash = target.path.lastIndexOf('/')
+  return {
+    path: target.path.slice(0, slash) || '/',
+    focus: target.path.slice(slash + 1),
+  }
+}
+
+const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<FileEntry>(async (page, size): Promise<ManagementPage<FileEntry>> => {
   const params = {
     page: String(page),
     pageSize: String(size),
@@ -759,9 +917,30 @@ const { result, pageSize, loading, initialLoading, loadPage } = useManagementPag
   }
   const focus = locateFocusedFile ? focusedFile.value : ''
   locateFocusedFile = false
-  const response = await checked(await fetch(fileURL('list', directory.value, focus
+  const location = directory.value
+  const currentRoute = route.fullPath
+  const response = await fetch(fileURL('list', location, focus
     ? { ...params, focus }
-    : params)))
+    : params))
+  if (!isPicker.value && page === 1 && response.status === 415 && route.fullPath === currentRoute) {
+    const target = await resolvePath(location)
+    if (target.path !== location || !target.directory) {
+      const query = resolvedPathQuery(target)
+      if (route.fullPath === currentRoute) {
+        const index = historyIndex.value
+        if (directoryHistory.value[index - 1] === query.path) {
+          directoryHistory.value.splice(index, 1)
+          historyIndex.value--
+        }
+        else {
+          directoryHistory.value[index] = query.path
+        }
+        await router.replace({ name: 'files', query })
+      }
+      return result.value
+    }
+  }
+  await checked(response)
   return await response.json() as ManagementPage<FileEntry>
 })
 const selectablePageEntries = computed(() => result.value.items.filter(canBatchSelect))
@@ -826,7 +1005,7 @@ function message(error: unknown) {
 function navigate(location: string) {
   const normalized = location.trim().replace(/\/+$/, '') || '/'
   if (!normalized.startsWith('/')) {
-    listError.value = '请输入以 / 开头的目录路径'
+    listError.value = '请输入以 / 开头的路径'
     return
   }
   if (normalized === directory.value) {
@@ -851,6 +1030,36 @@ function stepHistory(direction: -1 | 1) {
     return
   historyIndex.value = next
   navigate(location)
+}
+
+async function pastePath(event: ClipboardEvent) {
+  const location = event.clipboardData?.getData('text/plain').trim()
+  if (isPicker.value || !location?.startsWith('/') || /[\r\n]/.test(location))
+    return
+
+  await nextTick()
+  if (!editingPath.value || pathInput.value.trim() !== location)
+    return
+
+  linkRequest?.abort()
+  const request = new AbortController()
+  linkRequest = request
+  const currentRoute = route.fullPath
+  const target = await resolvePath(location, request.signal).catch(() => undefined)
+  if (!target || target.directory || request.signal.aborted || currentRoute !== route.fullPath
+    || !editingPath.value || pathInput.value.trim() !== location) {
+    return
+  }
+
+  editingPath.value = false
+  const query = resolvedPathQuery(target)
+  if (query.path === directory.value && query.focus === focusedFile.value) {
+    locateFocusedFile = true
+    await refresh(1)
+  }
+  else {
+    await router.push({ name: 'files', query })
+  }
 }
 
 function scrollPath(event: WheelEvent) {
@@ -946,6 +1155,26 @@ function openBatchAction(operation: 'move' | 'delete') {
   ]
 }
 
+function openArchive(operation: 'compress' | 'extract', entry?: FileEntry) {
+  const entries = entry
+    ? [entry]
+    : [
+        ...selectedEntries.values(),
+      ]
+  archiveAction.value = {
+    action: operation,
+    paths: entries.map(item => entryPath(item.name)),
+    destination: directory.value,
+    batch: !entry,
+  }
+}
+
+function archiveSubmitted() {
+  if (archiveAction.value?.batch)
+    selectedEntries.clear()
+  archiveAction.value = undefined
+}
+
 function canPasteInto(targetDirectory: string) {
   const parent = targetDirectory.replace(/\/+$/, '')
   return !pasting.value && pendingFiles.size > 0 && [
@@ -1010,7 +1239,7 @@ function closeAction() {
 }
 
 function selectCreateAction(value: unknown) {
-  if (value === 'create' || value === 'mkdir' || value === 'upload')
+  if (value === 'create' || value === 'mkdir' || value === 'upload' || value === 'upload-directory')
     openAction(value)
 }
 
@@ -1026,7 +1255,7 @@ async function submitAction() {
   const entry = target.value
   const name = destination.value.trim()
   actionError.value = ''
-  if (operation === 'upload')
+  if (operation === 'upload' || operation === 'upload-directory')
     return submitUploads()
   const moveDirectory = moveSelection.value[0]
   if (operation === 'delete' && forceDelete.value) {
@@ -1186,17 +1415,11 @@ async function openEntry(entry: FileEntry) {
     linkRequest = request
     try {
       const response = await checked(await fetch(fileURL('resolve-link', location), { signal: request.signal }))
-      const target = await response.json() as { path: string, directory: boolean }
+      const target = await response.json() as ResolvedFilePath
       if (request.signal.aborted)
         return
 
-      const slash = target.path.lastIndexOf('/')
-      const query = target.directory
-        ? { path: target.path }
-        : {
-            path: target.path.slice(0, slash) || '/',
-            focus: target.path.slice(slash + 1),
-          }
+      const query = resolvedPathQuery(target)
       if (query.path === directory.value && query.focus === focusedFile.value) {
         locateFocusedFile = true
         await refresh(1)
@@ -1218,6 +1441,10 @@ async function openEntry(entry: FileEntry) {
   if (isPicker.value) {
     if (entry.kind === 'file' && props.selectableKinds.includes('file'))
       selectLocation(location)
+    return
+  }
+  if (entry.kind === 'file' && archiveFormat(entry.name)) {
+    openArchive('extract', entry)
     return
   }
   previewRequest?.abort()
@@ -1268,14 +1495,13 @@ async function readTextLines(location: string, signal: AbortSignal, before?: str
 
 async function loadOlderTextLines() {
   const request = previewRequest
-  if (!request || !textLinesBefore.value || textLinesLoading.value)
+  if (!request || followTextEnd.value || !textLinesBefore.value || textLinesLoading.value)
     return
-  followTextEnd.value = false
   textLinesLoading.value = true
   textLinesError.value = ''
   try {
     const page = await readTextLines(openedPath.value, request.signal, textLinesBefore.value)
-    if (!request.signal.aborted) {
+    if (!request.signal.aborted && !followTextEnd.value) {
       textLines.value = [
         ...page.entries,
         ...textLines.value,

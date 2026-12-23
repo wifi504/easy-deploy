@@ -63,12 +63,15 @@ func registerFileManager(api *gin.RouterGroup, store *auth.Store) {
 	manager := &fileManager{base: string(filepath.Separator)}
 	group.GET("/list", manager.serveFileDirectory)
 	group.GET("/resolve-link", manager.resolveFileLink)
+	group.GET("/resolve-path", manager.resolveFilePath)
 	group.GET("/inspect", manager.inspectManagedFile)
 	group.GET("/text-lines", manager.serveManagedTextLines)
 	group.GET("/details", manager.serveFileDetails)
 	group.GET("/size", manager.serveDirectorySize)
 	group.POST("/delete-tasks", enqueueFileDeleteTask(store))
 	group.POST("/batch-tasks", enqueueFileBatchTask(store))
+	group.GET("/archive-capabilities", serveArchiveCapabilities)
+	group.POST("/archive-tasks", enqueueArchiveTask(store))
 	group.PATCH("/permissions", manager.changeFilePermissions)
 	group.GET("/content", manager.serveManagedFile)
 	group.POST("/upload", func(c *gin.Context) {
@@ -255,6 +258,20 @@ func (m *fileManager) resolveFileLink(c *gin.Context) {
 		return
 	}
 	target, err := managedLinkTarget(root, name)
+	writeResolvedFilePath(c, root, target, err)
+}
+
+func (m *fileManager) resolveFilePath(c *gin.Context) {
+	root, name, ok := m.managedRoot(c)
+	if !ok {
+		return
+	}
+	defer root.Close()
+	target, err := walkManagedLinks(root, "/", filepath.ToSlash(name), 0)
+	writeResolvedFilePath(c, root, target, err)
+}
+
+func writeResolvedFilePath(c *gin.Context, root *os.Root, target string, err error) {
 	if err != nil {
 		writeFileError(c, err)
 		return
@@ -272,8 +289,11 @@ func managedLinkTarget(root *os.Root, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	location := path.Join("/", path.Dir(filepath.ToSlash(name)))
-	for links := 1; links <= 40; {
+	return walkManagedLinks(root, path.Join("/", path.Dir(filepath.ToSlash(name))), target, 1)
+}
+
+func walkManagedLinks(root *os.Root, location, target string, links int) (string, error) {
+	for links <= 40 {
 		if strings.HasPrefix(target, "/") {
 			location = "/"
 		}
@@ -787,9 +807,10 @@ func enqueueFileDeleteTask(store *auth.Store) gin.HandlerFunc {
 	}
 }
 
-func RegisterFileTaskHandlers(handlers map[string]auth.TaskHandler) {
+func RegisterFileTaskHandlers(handlers map[string]auth.TaskHandler, store *auth.Store, dataDir string) {
 	handlers[fileDeleteTaskKind] = fileDeleteTaskHandler(string(filepath.Separator))
 	handlers[fileBatchTaskKind] = fileBatchTaskHandler(string(filepath.Separator))
+	handlers[fileArchiveTaskKind] = fileArchiveAuditHandler(store, fileArchiveTaskHandler(string(filepath.Separator), dataDir))
 }
 
 func fileDeleteTaskHandler(base string) auth.TaskHandler {

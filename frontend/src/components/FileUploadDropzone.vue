@@ -1,28 +1,46 @@
 <template>
   <div class="w-full">
-    <input ref="fileInput" type="file" multiple hidden @change="selectFiles">
-    <input ref="directoryInput" type="file" webkitdirectory multiple hidden @change="selectFiles">
-    <div class="rounded border border-dashed border-divider" @dragover.prevent @drop.prevent="dropEntries">
+    <input ref="fileInput" type="file" :multiple="mode === 'files'" :webkitdirectory="mode === 'directory' ? '' : undefined" hidden @change="selectFiles">
+    <div
+      class="rounded border border-dashed transition-colors"
+      :class="dragging ? 'border-[rgb(var(--primary-6))] bg-[var(--color-primary-light-1)]' : 'border-divider'"
+      @dragenter.prevent="enterDropZone"
+      @dragover.prevent="dragOver"
+      @dragleave="leaveDropZone"
+      @drop.prevent.stop="dropEntries"
+    >
       <button
         type="button"
-        class="flex w-full cursor-pointer flex-col items-center gap-2 border-0 bg-transparent px-4 py-6 text-sm text-[var(--color-text-1)] hover:bg-[var(--color-fill-2)] disabled:cursor-default"
+        class="flex w-full cursor-pointer flex-col items-center gap-2 border-0 bg-transparent px-4 py-6 text-sm disabled:cursor-default"
+        :class="dragging ? 'text-[rgb(var(--primary-6))]' : 'text-[var(--color-text-1)] hover:bg-[var(--color-fill-2)]'"
         :disabled="disabled || scanning"
         @click="fileInput?.click()"
       >
         <icon-upload aria-hidden="true" />
-        {{ scanning ? '正在读取目录' : '拖入文件或文件夹，或点击选择文件' }}
+        <span aria-live="polite">{{ prompt }}</span>
       </button>
-      <div class="flex justify-center pb-3">
-        <a-button type="text" size="small" :disabled="disabled || scanning" @click="directoryInput?.click()">
-          选择文件夹
+    </div>
+    <div v-if="entries.length" class="mt-2">
+      <div class="flex items-center justify-end">
+        <a-button type="text" size="mini" :disabled="disabled || scanning" @click="entries = []">
+          清空
         </a-button>
       </div>
-    </div>
-    <div v-if="entries.length" class="mt-2 flex items-center justify-between gap-2">
-      <span>{{ entries.filter(entry => entry.file).length }} 个文件 · {{ entries.filter(entry => !entry.file).length }} 个文件夹</span>
-      <a-button type="text" size="mini" :disabled="disabled || scanning" @click="entries = []">
-        清空
-      </a-button>
+      <a-scrollbar
+        outer-class="rounded border border-solid border-divider"
+        :class="{ 'max-h-80 overflow-y-auto overscroll-contain': entries.length > 10 }"
+        :tabindex="entries.length > 10 ? 0 : undefined"
+        role="region"
+        aria-label="待上传列表"
+        disable-horizontal
+      >
+        <ul class="m-0 list-none p-0">
+          <li v-for="entry in entries" :key="entry.path" class="flex h-8 min-w-0 items-center gap-2 px-3 text-sm">
+            <component :is="entry.file ? IconFile : IconFolder" class="shrink-0" aria-hidden="true" />
+            <file-name-text :name="entry.path" />
+          </li>
+        </ul>
+      </a-scrollbar>
     </div>
     <a-alert v-if="error" class="mt-2" type="error">
       {{ error }}
@@ -31,17 +49,35 @@
 </template>
 
 <script setup lang="ts">
-import { IconUpload } from '@arco-design/web-vue/es/icon'
-import { ref, useTemplateRef } from 'vue'
+import { IconFile, IconFolder, IconUpload } from '@arco-design/web-vue/es/icon'
+import { computed, ref, useTemplateRef } from 'vue'
 
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ mode: 'files' | 'directory', disabled?: boolean }>()
 const entries = defineModel<{ path: string, file?: File }[]>({ required: true })
 const scanning = defineModel<boolean>('scanning', { required: true })
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
-const directoryInput = useTemplateRef<HTMLInputElement>('directoryInput')
 const error = ref('')
+const dragDepth = ref(0)
+const canAccept = computed(() => !props.disabled && !scanning.value)
+const dragging = computed(() => canAccept.value && dragDepth.value > 0)
+const itemLabel = computed(() => props.mode === 'directory'
+  ? '文件夹'
+  : '文件')
+const prompt = computed(() => {
+  if (scanning.value)
+    return `正在读取${itemLabel.value}…`
+  if (dragging.value)
+    return `松开鼠标添加${itemLabel.value}`
+  return `拖入${props.mode === 'directory'
+    ? '一个文件夹'
+    : '文件'}，或点击选择${itemLabel.value}`
+})
 
 function addEntries(incoming: typeof entries.value) {
+  if (props.mode === 'directory') {
+    entries.value = incoming
+    return
+  }
   const merged = new Map(entries.value.map(entry => [entry.path, entry]))
   for (const entry of incoming)
     merged.set(entry.path, entry)
@@ -69,8 +105,26 @@ function fileEntries(files: Iterable<File>) {
 function selectFiles(event: Event) {
   const input = event.target as HTMLInputElement
   error.value = ''
-  addEntries(fileEntries(input.files ?? []))
+  if (input.files?.length)
+    addEntries(fileEntries(input.files))
   input.value = ''
+}
+
+function enterDropZone(event: DragEvent) {
+  if (event.dataTransfer?.types.includes('Files'))
+    dragDepth.value++
+}
+
+function dragOver(event: DragEvent) {
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = canAccept.value && dragging.value
+      ? 'copy'
+      : 'none'
+  }
+}
+
+function leaveDropZone() {
+  dragDepth.value = Math.max(0, dragDepth.value - 1)
 }
 
 async function walkEntry(entry: FileSystemEntry, result: typeof entries.value) {
@@ -93,14 +147,25 @@ async function walkEntry(entry: FileSystemEntry, result: typeof entries.value) {
 }
 
 async function dropEntries(event: DragEvent) {
+  dragDepth.value = 0
   const transfer = event.dataTransfer
-  if (!transfer || props.disabled || scanning.value)
+  if (!transfer || !canAccept.value)
     return
   const dropped = [...transfer.items].filter(item => item.kind === 'file').map(item => ({
     entry: item.webkitGetAsEntry?.(),
     file: item.getAsFile(),
   }))
   error.value = ''
+  if (props.mode === 'directory') {
+    if (dropped.length !== 1 || !dropped[0]?.entry?.isDirectory) {
+      error.value = '请拖入一个文件夹，或点击选择文件夹'
+      return
+    }
+  }
+  else if (dropped.some(item => item.entry?.isDirectory)) {
+    error.value = '此处只接收文件，上传目录请使用「上传文件夹」'
+    return
+  }
   scanning.value = true
   try {
     const result: typeof entries.value = dropped.length

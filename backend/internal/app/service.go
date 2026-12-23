@@ -57,7 +57,7 @@ func Serve() int {
 	taskContext, stopTasks := context.WithCancel(context.Background())
 	defer stopTasks()
 	taskHandlers := server.DockerTaskHandlers(store)
-	server.RegisterFileTaskHandlers(taskHandlers)
+	server.RegisterFileTaskHandlers(taskHandlers, store, dataDir)
 	server.RegisterTrialTaskHandlers(taskHandlers, store, policy, firewallManager)
 	go func() {
 		if err := store.RunTasks(taskContext, taskHandlers); err != nil && taskContext.Err() == nil {

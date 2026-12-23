@@ -43,10 +43,10 @@
           删除
         </a-doption>
         <a-divider class="my-1!" />
-        <a-doption disabled>
+        <a-doption value="compress" :disabled="!canManage">
           压缩
         </a-doption>
-        <a-doption disabled>
+        <a-doption value="extract" :disabled="kind !== 'file' || !archiveFormat(name)">
           解压
         </a-doption>
       </template>
@@ -57,9 +57,10 @@
 <script setup lang="ts">
 import { IconDownload, IconFile, IconMore } from '@arco-design/web-vue/es/icon'
 import { computed } from 'vue'
+import { archiveFormat } from '@/utils/fileArchives'
 
-const props = defineProps<{ kind: string, downloadUrl: string, canPaste: boolean, stagingDisabled: boolean }>()
-const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [] }>()
+const props = defineProps<{ name: string, kind: string, downloadUrl: string, canPaste: boolean, stagingDisabled: boolean }>()
+const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [], archive: [action: 'compress' | 'extract'] }>()
 const canManage = computed(() => props.kind === 'file' || props.kind === 'directory')
 
 function download() {
@@ -74,6 +75,8 @@ function select(value: unknown) {
     emit('stage', value)
   else if (value === 'paste')
     emit('paste')
+  else if (value === 'compress' || value === 'extract')
+    emit('archive', value)
   else if (value === 'rename' || value === 'move' || value === 'delete')
     emit('action', value)
 }

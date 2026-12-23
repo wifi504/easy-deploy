@@ -57,6 +57,7 @@ const (
 	AuditSystemService AuditDomain = "system-service"
 	AuditHostSettings  AuditDomain = "host-settings"
 	AuditDocker        AuditDomain = "docker"
+	AuditFiles         AuditDomain = "files"
 )
 
 func migratePanelUsers(db *sql.DB) error {

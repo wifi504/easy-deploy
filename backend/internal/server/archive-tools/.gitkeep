@@ -1,0 +1,7 @@
+# 归档工具嵌入目录
+
+发布构建为各 Linux 架构生成此目录中的 `7zz` 和 `bwrap`，并嵌入 Go 可执行文件。
+构建素材和对应版本见 `.github/scripts/prepare-archive-tools.sh`。
+
+- 7-Zip 26.06 使用 LGPL、BSD 3-Clause 和 unRAR 授权条款。原始发布包包含授权说明。源代码见 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06)。
+- Bubblewrap 0.12.0 使用 LGPL-2.1-or-later。源代码见 [Bubblewrap 0.12.0](https://github.com/containers/bubblewrap/tree/v0.12.0)，发行版构建文件见 [Alpine aports](https://gitlab.alpinelinux.org/alpine/aports/-/tree/784937040b06d3b1980de4b9929a5f6fc3ff338e/main/bubblewrap)。
