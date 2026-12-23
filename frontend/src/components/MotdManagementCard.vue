@@ -87,15 +87,11 @@
         <p class="mb-2">
           {{ trialResult.failed ? '试运行失败' : (trialResult.stderr ? '试运行完成，有诊断信息' : '试运行完成') }}{{ trialResult.truncated ? '，输出已截断' : '' }}
         </p>
-        <a-scrollbar outer-class="rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[24dvh] overflow-auto" disable-horizontal>
-          <pre class="m-0 whitespace-pre-wrap p-3 font-mono [overflow-wrap:anywhere]">{{ trialResult.text || '无输出' }}</pre>
-        </a-scrollbar>
+        <log-viewer class="h-[24dvh]" :entries="trialOutput" label="试运行输出" empty-text="无输出" />
         <p v-if="trialResult.stderr" class="mb-2 mt-3">
           标准错误
         </p>
-        <a-scrollbar v-if="trialResult.stderr" outer-class="rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[24dvh] overflow-auto" disable-horizontal>
-          <pre class="m-0 whitespace-pre-wrap p-3 font-mono [overflow-wrap:anywhere]">{{ trialResult.stderr }}</pre>
-        </a-scrollbar>
+        <log-viewer v-if="trialResult.stderr" class="h-[24dvh]" :entries="trialErrors" label="试运行标准错误" />
       </div>
       <template v-if="!canEdit && editing" #footer>
         <a-button v-if="editing.managed" status="danger" @click="remove(editing)">
@@ -170,9 +166,7 @@
         {{ previewError }}
       </a-alert>
       <a-spin :loading="previewLoading" class="w-full">
-        <a-scrollbar v-if="previewResult?.text" outer-class="rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[55dvh] overflow-auto" disable-horizontal>
-          <pre class="m-0 whitespace-pre-wrap p-3 font-mono [overflow-wrap:anywhere]">{{ previewResult.text }}</pre>
-        </a-scrollbar>
+        <log-viewer v-if="previewResult?.text" class="h-[min(24rem,55dvh)]" :entries="previewOutput" label="登录提示预览" />
         <a-empty v-else-if="!previewLoading && !previewError" description="暂无登录提示" />
       </a-spin>
       <p v-if="previewResult?.truncated" class="mb-0 mt-2">
@@ -226,6 +220,16 @@ const previewOpen = ref(false)
 const previewLoading = ref(false)
 const previewError = ref('')
 const previewResult = shallowRef<MOTDPreview>()
+const trialOutput = computed(() => outputEntries(trialResult.value?.text))
+const trialErrors = computed(() => outputEntries(trialResult.value?.stderr))
+const previewOutput = computed(() => outputEntries(previewResult.value?.text))
+
+function outputEntries(text?: string) {
+  return (text || '').split('\n').filter((_, index, lines) => index < lines.length - 1 || !!lines[index]).map((message, index) => ({
+    cursor: String(index),
+    message,
+  }))
+}
 let previewID = 0
 
 function message(cause: unknown) {

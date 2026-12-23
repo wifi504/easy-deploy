@@ -274,8 +274,8 @@
           <p class="mt-0">
             在你自己的电脑上生成密钥，然后粘贴 <code>{{ keyPath }}.pub</code> 的内容。
           </p>
-          <div v-for="command in [keygenCommand, publicKeyCommand]" :key="command" class="flex flex-wrap items-center gap-2">
-            <monaco-editor class="flex-[1_1_16rem]" :model-value="command" language="shell" label="公钥生成命令" readonly height="4.5rem" />
+          <div v-for="command in [keygenCommand, publicKeyCommand]" :key="command" class="mb-2 flex items-center gap-2">
+            <static-code-block class="flex-1" :text="command" label="公钥生成命令" />
             <a-button type="text" size="small" aria-label="复制命令" title="复制命令" @click="copyText(command, '命令')">
               <template #icon>
                 <icon-copy />
@@ -288,7 +288,7 @@
         </template>
         <template v-else-if="action === 'add-key'">
           <p>请用对应的私钥在本机执行下方命令，然后粘贴完整的签名。验证码有效期为 5 分钟。</p>
-          <monaco-editor :model-value="signingCommand" language="shell" label="公钥签名命令" readonly height="5rem" />
+          <static-code-block :text="signingCommand" label="公钥签名命令" />
           <div class="mt-2 flex flex-wrap gap-2">
             <a-button @click="copyText(signingCommand, '签名命令')">
               复制命令
