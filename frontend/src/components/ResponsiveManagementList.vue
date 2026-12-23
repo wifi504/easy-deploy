@@ -1,11 +1,11 @@
 <template>
   <div class="@container box-border w-full min-w-0" :aria-busy="loading || initialLoading">
-    <div ref="tableViewport" class="hidden min-w-0" :class="wide ? '@min-[60rem]:block' : '@min-[50rem]:block'">
+    <div v-if="!cardsOnly" ref="tableViewport" class="hidden min-w-0" :class="wide ? '@min-[60rem]:block' : '@min-[50rem]:block'">
       <a-scrollbar class="overflow-auto">
         <slot name="table" />
       </a-scrollbar>
     </div>
-    <div class="min-w-0" :class="wide ? '@min-[60rem]:hidden' : '@min-[50rem]:hidden'">
+    <div class="min-w-0" :class="cardsOnly ? undefined : wide ? '@min-[60rem]:hidden' : '@min-[50rem]:hidden'">
       <div v-if="initialLoading" class="grid gap-3" :class="{ '@min-[38rem]:grid-cols-2': !singleColumn }">
         <card-skeleton v-for="index in 2" :key="index" :widths="cardSkeletonWidths" :class="cardSkeletonClass" />
       </div>
@@ -54,7 +54,7 @@ import { IconDown, IconLeft, IconRight } from '@arco-design/web-vue/es/icon'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { defaultManagementPageSize, managementPageSizes } from '@/utils/managementPage'
 
-const props = defineProps<{ page: number, pageSize: ManagementPageSize, hasNext: boolean, total: number, totalPages: number, loading?: boolean, initialLoading?: boolean, wide?: boolean, singleColumn?: boolean, cardSkeletonWidths?: string[], cardSkeletonClass?: string }>()
+const props = defineProps<{ page: number, pageSize: ManagementPageSize, hasNext: boolean, total: number, totalPages: number, loading?: boolean, initialLoading?: boolean, wide?: boolean, cardsOnly?: boolean, singleColumn?: boolean, cardSkeletonWidths?: string[], cardSkeletonClass?: string }>()
 const emit = defineEmits<{ pageChange: [page: number], pageSizeChange: [size: ManagementPageSize] }>()
 const tableViewport = ref<HTMLElement | null>(null)
 const tableMode = ref(false)

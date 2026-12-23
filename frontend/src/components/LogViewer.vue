@@ -1,6 +1,6 @@
 <template>
   <div class="flex min-h-0 min-w-0 flex-col">
-    <header class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
+    <header v-if="$slots.title || $slots.actions" class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <slot name="title" />
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <slot name="actions" />

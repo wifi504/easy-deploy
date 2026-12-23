@@ -146,7 +146,7 @@
     </a-card>
     <a-card title="包管理器" class="min-w-0">
       <template v-if="pkg?.canAddSource" #extra>
-        <a-button type="primary" @click="open('package-source-add')">
+        <a-button type="primary" size="small" @click="open('package-source-add')">
           <template #icon>
             <icon-plus />
           </template>

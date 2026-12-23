@@ -3,7 +3,7 @@
     <template #extra>
       <div class="flex flex-wrap gap-2">
         <a-dropdown v-if="state" trigger="click">
-          <a-button type="primary">
+          <a-button type="primary" size="small">
             <template #icon>
               <icon-plus />
             </template>
@@ -18,7 +18,7 @@
             </a-doption>
           </template>
         </a-dropdown>
-        <a-button v-if="state" @click="openPreview">
+        <a-button v-if="state" size="small" @click="openPreview">
           <template #icon>
             <icon-eye />
           </template>

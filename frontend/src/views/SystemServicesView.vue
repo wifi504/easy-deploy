@@ -14,43 +14,35 @@
     <a-card class="min-w-0">
       <div class="grid min-w-0 gap-4">
         <div class="grid gap-2 @container">
-          <div class="grid gap-2 @min-[36rem]:grid-cols-[minmax(0,1fr)_18.5rem]">
-            <form class="flex min-w-0 gap-2" role="search" @submit.prevent="submitSearch()">
-              <a-input v-model="query" allow-clear aria-label="搜索服务" placeholder="服务名称或描述" @clear="submitSearch('')" />
-              <a-button type="primary" html-type="submit">
-                <template #icon>
-                  <icon-search />
-                </template>
-                搜索
-              </a-button>
-            </form>
-            <div class="grid min-w-0 grid-cols-2 gap-2">
-              <a-select v-model="active" aria-label="运行状态筛选" @change="load(1)">
-                <a-option value="">
-                  全部运行状态
-                </a-option>
-                <a-option v-for="(status, key) in activeStates" :key="key" :value="key">
-                  {{ status.label }}
-                </a-option>
-              </a-select>
-              <a-select v-model="boot" aria-label="开机自启筛选" @change="load(1)">
-                <a-option value="">
-                  全部自启状态
-                </a-option>
-                <a-option value="enabled">
-                  已启用
-                </a-option>
-                <a-option value="disabled">
-                  未启用
-                </a-option>
-                <a-option value="static">
-                  静态
-                </a-option>
-                <a-option value="masked">
-                  已屏蔽
-                </a-option>
-              </a-select>
-            </div>
+          <form class="flex min-w-0 gap-2" role="search" @submit.prevent="submitSearch()">
+            <a-input v-model="query" allow-clear aria-label="搜索服务" placeholder="服务名称或描述" @clear="submitSearch('')" />
+            <a-button type="primary" html-type="submit">
+              <template #icon>
+                <icon-search />
+              </template>
+              搜索
+            </a-button>
+          </form>
+          <div class="grid min-w-0 gap-2 @min-[23rem]:grid-cols-[repeat(2,minmax(0,1fr))_auto]">
+            <a-select v-model="active" aria-label="运行状态筛选" @change="load(1)">
+              <a-option value="">
+                全部运行状态
+              </a-option>
+              <a-option v-for="(status, key) in activeStates" :key="key" :value="key">
+                {{ status.label }}
+              </a-option>
+            </a-select>
+            <a-select v-model="boot" aria-label="开机自启筛选" @change="load(1)">
+              <a-option value="">
+                全部自启状态
+              </a-option>
+              <a-option v-for="(status, key) in bootStates" :key="key" :value="key">
+                {{ status.label }}
+              </a-option>
+            </a-select>
+            <a-button :disabled="!active && !boot && !query && !submittedQuery" @click="resetFilters">
+              重置
+            </a-button>
           </div>
         </div>
         <a-alert v-if="listError" type="error">
@@ -140,7 +132,7 @@
         </responsive-management-list>
       </div>
     </a-card>
-    <a-drawer :visible="Boolean(selected)" width="min(42rem, 100vw)" :footer="false" :body-style="{ display: 'flex', flexDirection: 'column' }" :title="selected" @cancel="close">
+    <app-drawer :visible="Boolean(selected)" width="min(42rem, 100vw)" :footer="false" :body-style="{ display: 'flex', flexDirection: 'column' }" :title="selected" @cancel="close">
       <a-alert v-if="detailError" type="error">
         {{ detailError }}
       </a-alert>
@@ -233,7 +225,7 @@
           </template>
         </log-viewer>
       </div>
-    </a-drawer>
+    </app-drawer>
     <app-modal v-model:visible="unitFilesVisible" width="56rem" title="单元文件" :footer="false">
       <a-skeleton v-if="unitFilesLoading" animation>
         <a-skeleton-line :rows="8" />
@@ -406,6 +398,13 @@ function message(error: unknown) {
 function submitSearch(value = query.value) {
   submittedQuery.value = value.trim()
   void load(1)
+}
+
+function resetFilters() {
+  query.value = ''
+  active.value = ''
+  boot.value = ''
+  submitSearch('')
 }
 
 async function load(page = result.value.page, size?: ManagementPageSize) {
