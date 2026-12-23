@@ -1,6 +1,6 @@
 <template>
   <a-dropdown trigger="click" :position="position" @select="select">
-    <a-button type="text" class="min-w-0" :title="username" aria-haspopup="menu">
+    <a-button type="text" class="min-w-0" aria-haspopup="menu">
       <template #icon>
         <icon-user />
       </template>

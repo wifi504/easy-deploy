@@ -1,6 +1,6 @@
 <template>
   <a-dropdown trigger="click" :position="position" @select="setTheme">
-    <a-button type="text" aria-label="切换主题" :title="`主题：${labels[theme]}`">
+    <a-button type="text" aria-label="切换主题">
       <template #icon>
         <component :is="icons[theme]" />
       </template>

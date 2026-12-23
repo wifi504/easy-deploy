@@ -32,16 +32,24 @@
           </template>
         </a-dropdown>
         <template v-if="canNavigate">
-          <a-button type="outline" size="small" title="上一页" aria-label="上一页" :disabled="loading || page <= 1" @click="$emit('pageChange', page - 1)">
-            <template #icon>
-              <icon-left />
-            </template>
-          </a-button>
-          <a-button type="outline" size="small" title="下一页" aria-label="下一页" :disabled="loading || !hasNext" @click="$emit('pageChange', page + 1)">
-            <template #icon>
-              <icon-right />
-            </template>
-          </a-button>
+          <a-tooltip content="上一页">
+            <span class="inline-flex [&>button:disabled]:pointer-events-none">
+              <a-button type="outline" size="small" aria-label="上一页" :disabled="loading || page <= 1" @click="$emit('pageChange', page - 1)">
+                <template #icon>
+                  <icon-left />
+                </template>
+              </a-button>
+            </span>
+          </a-tooltip>
+          <a-tooltip content="下一页">
+            <span class="inline-flex [&>button:disabled]:pointer-events-none">
+              <a-button type="outline" size="small" aria-label="下一页" :disabled="loading || !hasNext" @click="$emit('pageChange', page + 1)">
+                <template #icon>
+                  <icon-right />
+                </template>
+              </a-button>
+            </span>
+          </a-tooltip>
         </template>
       </nav>
     </footer>

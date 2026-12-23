@@ -16,16 +16,16 @@
     </a-alert>
     <responsive-management-list :loading="loading" :initial-loading="initialLoading" single-column :card-skeleton-widths="['50%', '36%', '62%', '48%']" :page="result.page" :page-size="pageSize" :total="result.total" :total-pages="result.totalPages" :has-next="result.hasNext" @page-change="load" @page-size-change="load(1, $event)">
       <template #table>
-        <a-table class="min-w-[50rem]" :data="result.items" :loading="loading || initialLoading" :pagination="false" row-key="id">
+        <a-table :data="result.items" :loading="loading || initialLoading" :pagination="false" table-layout-fixed row-key="id">
           <template #columns>
-            <a-table-column title="时间" :width="180">
+            <a-table-column title="时间" :width="172">
               <template #cell="{ record }">
-                {{ panelTime(record.createdAt) }}
+                <time class="whitespace-nowrap">{{ panelTime(record.createdAt) }}</time>
               </template>
             </a-table-column>
-            <a-table-column title="操作者">
+            <a-table-column title="操作者" :width="116">
               <template #cell="{ record }">
-                {{ record.actorUsername }}{{ record.actorId ? ` (#${record.actorId})` : '' }}
+                <span class="wrap-anywhere">{{ record.actorUsername }}{{ record.actorId ? ` (#${record.actorId})` : '' }}</span>
               </template>
             </a-table-column>
             <a-table-column title="领域" :width="110">
@@ -35,17 +35,21 @@
                 </a-tag>
               </template>
             </a-table-column>
-            <a-table-column title="目标">
+            <a-table-column title="目标" :width="156">
               <template #cell="{ record }">
-                {{ record.targetUsername }}{{ record.targetId ? ` (#${record.targetId})` : '' }}
+                <span class="wrap-anywhere">{{ record.targetUsername }}{{ record.targetId ? ` (#${record.targetId})` : '' }}</span>
               </template>
             </a-table-column>
-            <a-table-column title="动作">
+            <a-table-column title="动作" :width="128">
               <template #cell="{ record }">
-                {{ actionLabels[record.action] ?? record.action }}
+                <span class="wrap-anywhere">{{ actionLabels[record.action] ?? record.action }}</span>
               </template>
             </a-table-column>
-            <a-table-column title="变更摘要" data-index="detail" />
+            <a-table-column title="变更摘要">
+              <template #cell="{ record }">
+                <span class="wrap-anywhere whitespace-pre-wrap">{{ record.detail }}</span>
+              </template>
+            </a-table-column>
           </template>
         </a-table>
       </template>
@@ -109,6 +113,7 @@ const domains: Record<string, { label: string, color: string }> = {
   'system-service': { label: '系统服务', color: 'green' },
   'host-settings': { label: '通用设置', color: 'cyan' },
   'docker': { label: 'Docker 管理', color: 'blue' },
+  'files': { label: '文件管理', color: 'arcoblue' },
 }
 const actionLabels: Record<string, string> = {
   ...hostSettingLabels,
@@ -139,6 +144,8 @@ const actionLabels: Record<string, string> = {
   'system-user-create': '新增系统用户',
   'system-user-delete': '删除系统用户',
   'system-sudo': '变更 Sudo',
+  'file-archive-compress': '压缩文件',
+  'file-archive-extract': '解压文件',
 }
 const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage(panel.audit)
 const error = ref('')

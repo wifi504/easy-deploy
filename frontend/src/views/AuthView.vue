@@ -26,12 +26,14 @@
             初始化码有效期为 15 分钟。过期后，在服务器终端运行以下命令重新生成。
           </p>
           <div class="flex items-center gap-2">
-            <static-code-block class="flex-1" :text="renewCodeCommand" label="重新生成初始化码命令" />
-            <a-button type="text" size="small" html-type="button" aria-label="复制命令" title="复制命令" @click="copyCommand(renewCodeCommand)">
-              <template #icon>
-                <icon-copy />
-              </template>
-            </a-button>
+            <static-code-block class="flex-1" :text="renewCodeCommand" language="shell" label="重新生成初始化码命令" />
+            <a-tooltip content="复制命令">
+              <a-button type="text" size="small" html-type="button" aria-label="复制命令" @click="copyCommand(renewCodeCommand)">
+                <template #icon>
+                  <icon-copy />
+                </template>
+              </a-button>
+            </a-tooltip>
           </div>
           <p v-if="!hostIP" class="m-0 mt-2">
             请将「面板 IP」替换为安装时填写的 IP 地址。
@@ -53,12 +55,14 @@
             在服务器终端执行命令，重置密码并启用已有面板用户。请将「用户名」替换为要恢复的用户名。
           </p>
           <div class="mt-2 flex items-center gap-2">
-            <static-code-block class="flex-1" :text="recoveryCommand" label="恢复面板用户命令" />
-            <a-button type="text" size="small" aria-label="复制恢复命令" title="复制恢复命令" @click="copyCommand(recoveryCommand)">
-              <template #icon>
-                <icon-copy />
-              </template>
-            </a-button>
+            <static-code-block class="flex-1" :text="recoveryCommand" language="shell" label="恢复面板用户命令" />
+            <a-tooltip content="复制恢复命令">
+              <a-button type="text" size="small" aria-label="复制恢复命令" @click="copyCommand(recoveryCommand)">
+                <template #icon>
+                  <icon-copy />
+                </template>
+              </a-button>
+            </a-tooltip>
           </div>
         </blockquote>
       </details>

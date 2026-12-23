@@ -33,7 +33,9 @@
       <ul v-if="state" class="m-0 list-none p-0">
         <li v-for="item in state.items" :key="item.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-0 border-b border-solid border-divider py-3 first:pt-0 last:border-0 last:pb-0">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <code class="[overflow-wrap:anywhere]" :title="item.script ? undefined : item.id">{{ item.name }}</code>
+            <a-tooltip :content="item.id" :disabled="!!item.script">
+              <code class="[overflow-wrap:anywhere]">{{ item.name }}</code>
+            </a-tooltip>
             <a-tag size="small">
               {{ item.script ? (item.managed ? '自定义脚本' : '系统脚本') : '静态提示' }}
             </a-tag>

@@ -20,7 +20,7 @@
         </router-link>
       </div>
       <div class="flex min-w-0 items-center gap-3">
-        <background-tasks />
+        <background-tasks :compact="compactHeader" :trigger-target="drawerTaskTarget" />
         <div class="hidden items-center gap-3 lg:flex">
           <theme-switcher />
           <panel-user-menu :username="username" @logout="$emit('logout')" />
@@ -48,7 +48,10 @@
       </a-scrollbar>
       <template #footer>
         <div class="flex min-w-0 items-center justify-between gap-1 text-left">
-          <theme-switcher position="tl" />
+          <div class="flex items-center gap-1">
+            <div ref="drawerTaskTarget" />
+            <theme-switcher position="tl" />
+          </div>
           <panel-user-menu :username="username" position="tr" @navigate="navigationOpen = false" @logout="$emit('logout')" />
         </div>
       </template>
@@ -58,12 +61,20 @@
 
 <script setup lang="ts">
 import { IconMenu } from '@arco-design/web-vue/es/icon'
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import BackgroundTasks from '../components/BackgroundTasks.vue'
 
 defineProps<{ username: string, version?: string }>()
 defineEmits<{ logout: [] }>()
 
 const navigationOpen = ref(false)
+const drawerTaskTarget = useTemplateRef<HTMLDivElement>('drawerTaskTarget')
+const desktop = window.matchMedia('(min-width: 64rem)')
+const compactHeader = ref(!desktop.matches)
+function updateHeader(event: MediaQueryListEvent) {
+  compactHeader.value = !event.matches
+}
+onMounted(() => desktop.addEventListener('change', updateHeader))
+onBeforeUnmount(() => desktop.removeEventListener('change', updateHeader))
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`
 </script>

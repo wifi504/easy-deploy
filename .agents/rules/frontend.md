@@ -4,6 +4,7 @@
 - `src/views/` 放页面，`src/layouts/` 放共用布局，`src/components/` 放可复用组件。按内容需要新增 `assets/`、`data/`、`router/`、`stores/` 和 `utils/`。
 - 源码内部导入统一使用 `@/` 指向 `src/`。路由表放在 `src/router/routes.ts`，路由实例在 `src/router/index.ts` 创建。
 - 优先复用 Arco 组件和主题变量，布局、间距和响应式用 Tailwind 工具类。主题映射集中在 `src/styles.css`，页面中避免手写样式。
+- 悬浮提示统一使用 Arco Tooltip（`<a-tooltip>`），禁止使用 HTML 原生 `title` 属性实现悬浮提示。
 - 页面统一使用 `src/layouts/` 下的公共 Layout，由 Layout 按视口分配页头、侧栏和内容区空间。
 - 内容超出可用空间时，在对应区域使用 Arco 原生 `<a-scrollbar>`，滚动留在区域内部。
 - 所有模态框和确认框统一复用 `AppModal`。桌面宽度按内容设置，窄屏保留视口边距，矮屏用 Arco Scrollbar 滚动正文，标题和操作按钮保持可见。

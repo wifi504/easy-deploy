@@ -275,20 +275,22 @@
             在你自己的电脑上生成密钥，然后粘贴 <code>{{ keyPath }}.pub</code> 的内容。
           </p>
           <div v-for="command in [keygenCommand, publicKeyCommand]" :key="command" class="mb-2 flex items-center gap-2">
-            <static-code-block class="flex-1" :text="command" label="公钥生成命令" />
-            <a-button type="text" size="small" aria-label="复制命令" title="复制命令" @click="copyText(command, '命令')">
-              <template #icon>
-                <icon-copy />
-              </template>
-            </a-button>
+            <static-code-block class="flex-1" :text="command" language="shell" label="公钥生成命令" />
+            <a-tooltip content="复制命令">
+              <a-button type="text" size="small" aria-label="复制命令" @click="copyText(command, '命令')">
+                <template #icon>
+                  <icon-copy />
+                </template>
+              </a-button>
+            </a-tooltip>
           </div>
           <a-form-item label="OpenSSH 公钥" class="mt-4">
-            <key-proof-textarea v-model="change.publicKey" :max-length="8192" />
+            <monaco-editor v-model="change.publicKey" label="OpenSSH 公钥" height="min(13rem, 35dvh)" :disabled="saving" />
           </a-form-item>
         </template>
         <template v-else-if="action === 'add-key'">
           <p>请用对应的私钥在本机执行下方命令，然后粘贴完整的签名。验证码有效期为 5 分钟。</p>
-          <static-code-block :text="signingCommand" label="公钥签名命令" />
+          <static-code-block :text="signingCommand" language="shell" label="公钥签名命令" />
           <div class="mt-2 flex flex-wrap gap-2">
             <a-button @click="copyText(signingCommand, '签名命令')">
               复制命令
@@ -791,6 +793,10 @@ async function save() {
     if (action.value === 'add-key' && !change.challenge) {
       if (!change.publicKey.trim()) {
         actionError.value = '请粘贴 OpenSSH 公钥'
+        return false
+      }
+      if (change.publicKey.length > 8192) {
+        actionError.value = 'OpenSSH 公钥不能超过 8192 个字符'
         return false
       }
       const { challenge } = await ssh.keyChallenge(account.value)
