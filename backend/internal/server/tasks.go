@@ -12,6 +12,7 @@ import (
 
 func registerBackgroundTasks(api *gin.RouterGroup, store *auth.Store, policy *management.PolicyManager, manager *firewall.Manager) {
 	group := api.Group("/tasks", requirePanelUser(store))
+	group.GET("/:id/events", streamTaskEvents(store))
 	group.POST("/:id/cancel", func(c *gin.Context) {
 		user := c.MustGet("panelUser").(*auth.User)
 		cancelled, err := store.RequestTaskCancellation(c.Request.Context(), user.ID, c.Param("id"))
@@ -27,7 +28,11 @@ func registerBackgroundTasks(api *gin.RouterGroup, store *auth.Store, policy *ma
 	})
 	group.GET("", func(c *gin.Context) {
 		user := c.MustGet("panelUser").(*auth.User)
-		tasks, err := store.ListTasks(c.Request.Context(), user.ID)
+		list := store.ListTasks
+		if c.Query("summary") == "true" {
+			list = store.ListTaskSummaries
+		}
+		tasks, err := list(c.Request.Context(), user.ID)
 		if err != nil {
 			authError(c, err)
 			return
@@ -50,6 +55,67 @@ func registerBackgroundTasks(api *gin.RouterGroup, store *auth.Store, policy *ma
 	})
 }
 
+func streamTaskEvents(store *auth.Store) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		user := c.MustGet("panelUser").(*auth.User)
+		id := c.Param("id")
+		changes, stop := store.WatchTask(id)
+		defer stop()
+		task, err := store.TaskForUser(ctx, user.ID, id)
+		if err != nil {
+			authError(c, err)
+			return
+		}
+		if task == nil || task.State == "trial" {
+			c.Status(http.StatusNoContent)
+			return
+		}
+		c.Header("Content-Type", "text/event-stream; charset=utf-8")
+		c.Header("Cache-Control", "no-cache, no-transform")
+		c.Header("X-Accel-Buffering", "no")
+		heartbeat := time.NewTicker(15 * time.Second)
+		defer heartbeat.Stop()
+		for {
+			c.SSEvent("task", task)
+			c.Writer.Flush()
+			switch task.State {
+			case "queued", "running", "cancelling":
+			default:
+				return
+			}
+
+		wait:
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-heartbeat.C:
+					if _, err := c.Writer.WriteString(": keepalive\n\n"); err != nil {
+						return
+					}
+					c.Writer.Flush()
+				case <-changes:
+					next, err := store.TaskForUser(ctx, user.ID, id)
+					if err != nil || next == nil {
+						return
+					}
+					if next.State == "trial" {
+						c.SSEvent("task-trial", "")
+						c.Writer.Flush()
+						return
+					}
+					if *next == *task {
+						continue
+					}
+					task = next
+					break wait
+				}
+			}
+		}
+	}
+}
+
 func appendExistingTrials(tasks []auth.BackgroundTask, policy *management.PolicyManager, manager *firewall.Manager) []auth.BackgroundTask {
 	appendTrial := func(reference, kind, title string, deadline time.Time) {
 		for _, task := range tasks {
@@ -60,6 +126,7 @@ func appendExistingTrials(tasks []auth.BackgroundTask, policy *management.Policy
 		tasks = append(tasks, auth.BackgroundTask{
 			ID: reference, TrialRef: reference, Kind: kind, Title: title,
 			Deadline: deadline.Format(time.RFC3339Nano), State: "trial",
+			SchedulingClass: "trial",
 		})
 	}
 	if policy != nil {

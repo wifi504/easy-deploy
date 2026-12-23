@@ -1,38 +1,84 @@
 <template>
-  <a-dropdown trigger="click" position="br" @popup-visible-change="refreshWhenOpened">
-    <a-button type="text" class="relative" :aria-label="tasks.length ? `后台任务，${tasks.length} 项` : '后台任务'">
-      <template #icon>
-        <icon-list />
-        <span v-if="tasks.length" aria-hidden="true" class="pointer-events-none absolute -top-0.5 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[rgb(var(--red-6))] px-0.5 text-[9px] leading-none font-semibold text-white">
-          {{ tasks.length > 99 ? '99+' : tasks.length }}
-        </span>
+  <teleport v-if="!compact || triggerTarget" :to="triggerTarget ?? 'body'" :disabled="!compact">
+    <a-dropdown trigger="click" :position="compact ? 'tl' : 'br'" @popup-visible-change="refreshWhenOpened">
+      <a-button type="text" class="relative" :aria-label="tasks.length ? `后台任务，${tasks.length} 项` : '后台任务'">
+        <template #icon>
+          <icon-list />
+          <span v-if="tasks.length" aria-hidden="true" class="pointer-events-none absolute -top-0.5 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[rgb(var(--red-6))] px-0.5 text-[9px] leading-none font-semibold text-white">
+            {{ tasks.length > 99 ? '99+' : tasks.length }}
+          </span>
+        </template>
+      </a-button>
+      <template #content>
+        <a-doption v-if="loadError" disabled>
+          {{ loadError }}
+        </a-doption>
+        <a-doption v-else-if="!tasks.length" disabled>
+          暂无后台任务
+        </a-doption>
+        <a-doption v-for="task in tasks" :key="task.id" @click="openTask(task.id)">
+          <span class="mr-3">{{ task.title }}</span>
+          <a-tag size="small">
+            {{ labels[task.state] }}
+          </a-tag>
+        </a-doption>
       </template>
-    </a-button>
-    <template #content>
-      <a-doption v-if="loadError" disabled>
-        {{ loadError }}
-      </a-doption>
-      <a-doption v-else-if="!tasks.length" disabled>
-        暂无后台任务
-      </a-doption>
-      <a-doption v-for="task in tasks" :key="task.id" @click="openTask(task.id)">
-        <span class="mr-3">{{ task.title }}</span>
-        <a-tag size="small">
-          {{ labels[task.state] }}
-        </a-tag>
-      </a-doption>
-    </template>
-  </a-dropdown>
-  <app-modal :visible="!!selected" :title="selected?.title" @cancel="selectedId = ''">
+    </a-dropdown>
+  </teleport>
+  <app-modal :visible="!!selected" title="任务详情" @cancel="selectedId = ''">
     <template #title>
       <div v-if="selected" class="flex flex-wrap items-center justify-center gap-2">
-        <span>{{ selected.title }}</span>
+        <span>任务详情</span>
         <a-tag size="small" :color="stateColors[selected.state]">
           {{ labels[selected.state] }}
         </a-tag>
       </div>
     </template>
     <template v-if="selected">
+      <dl class="mt-0 mb-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm wrap-anywhere sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <dt class="text-[var(--color-text-2)]">
+          触发事件
+        </dt>
+        <dd class="m-0 sm:col-span-3">
+          {{ selected.title }}
+        </dd>
+        <dt class="text-[var(--color-text-2)]">
+          触发人
+        </dt>
+        <dd class="m-0">
+          {{ selected.actor || '—' }}
+        </dd>
+        <dt class="text-[var(--color-text-2)]">
+          触发时间
+        </dt>
+        <dd class="m-0">
+          {{ taskTime(selected.createdAt) }}
+        </dd>
+        <dt class="text-[var(--color-text-2)]">
+          开始时间
+        </dt>
+        <dd class="m-0">
+          {{ taskTime(selected.startedAt) }}
+        </dd>
+        <dt class="text-[var(--color-text-2)]">
+          结束时间
+        </dt>
+        <dd class="m-0">
+          {{ taskTime(selected.finishedAt) }}
+        </dd>
+        <dt class="text-[var(--color-text-2)]">
+          运行时长
+        </dt>
+        <dd class="m-0">
+          {{ runDuration }}
+        </dd>
+        <dt v-if="selected.schedulingClass" class="text-[var(--color-text-2)]">
+          调度方式
+        </dt>
+        <dd v-if="selected.schedulingClass" class="m-0">
+          {{ schedulingLabels[selected.schedulingClass] }}
+        </dd>
+      </dl>
       <section
         v-if="selected.state === 'trial' && selected.deadline"
         class="space-y-4"
@@ -55,7 +101,12 @@
           {{ isSSHTrial ? '请用新配置建立一个 SSH 连接并登录，再确认保留。立即回退可能中断现有 SSH 会话。' : '请确认面板仍可访问，并从另一终端验证新的 SSH 连接，再确认保留。' }}
         </a-alert>
       </section>
-      <log-viewer v-else :key="selected.id" v-model:follow="followOutput" class="h-52 max-h-[45dvh]" :entries="entries" label="任务输出" empty-text="暂无输出" />
+      <section v-else aria-labelledby="task-log-heading">
+        <h2 id="task-log-heading" class="mt-0 mb-2 text-left text-sm font-semibold">
+          运行日志
+        </h2>
+        <log-viewer :key="selected.id" v-model:follow="followOutput" class="h-52 max-h-[45dvh]" :entries="entries" label="运行日志" empty-text="暂无输出" />
+      </section>
       <a-alert v-if="actionError" class="mt-3" type="error">
         {{ actionError }}
       </a-alert>
@@ -84,9 +135,11 @@
 
 <script setup lang="ts">
 import { IconClockCircle, IconList } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppModal from './AppModal.vue'
 import LogViewer from './LogViewer.vue'
+
+defineProps<{ compact?: boolean, triggerTarget?: HTMLElement | null }>()
 
 const labels = {
   queued: '排队中',
@@ -106,6 +159,11 @@ const stateColors: Partial<Record<keyof typeof labels, string>> = {
   interrupted: 'orange',
   trial: 'orange',
 }
+const schedulingLabels = {
+  resource: '资源队列',
+  direct: '直接执行',
+  trial: '试用变更',
+}
 
 interface Task {
   id: string
@@ -115,17 +173,25 @@ interface Task {
   title: string
   state: keyof typeof labels
   output: string
+  actor?: string
+  createdAt?: string
+  startedAt?: string
+  finishedAt?: string
+  schedulingClass?: keyof typeof schedulingLabels
 }
 
 const tasks = ref<Task[]>([])
 const selectedId = ref('')
+const streamedTask = ref<Task>()
 const followOutput = ref(true)
 const loadError = ref('')
 const actionError = ref('')
 const acknowledging = ref(false)
 const resolving = ref<'confirm' | 'rollback'>()
 const clock = ref(Date.now())
-const selected = computed(() => tasks.value.find(task => task.id === selectedId.value))
+const selected = computed(() => streamedTask.value?.id === selectedId.value
+  ? streamedTask.value
+  : tasks.value.find(task => task.id === selectedId.value))
 const isSSHTrial = computed(() => selected.value?.kind === 'ssh-trial' || selected.value?.kind === 'apply-trial-ssh')
 const remainingSeconds = computed(() => Math.max(0, Math.ceil((Date.parse(selected.value?.deadline ?? '') - clock.value) / 1000)) || 0)
 const countdown = computed(() => [
@@ -137,7 +203,8 @@ const entries = computed(() => selected.value?.output.split('\n').filter((_, ind
   cursor: String(index),
 })) ?? [])
 let refreshRequest: AbortController | undefined
-let poll: ReturnType<typeof setInterval> | undefined
+let poll: ReturnType<typeof setTimeout> | undefined
+let polling = false
 let clockTimer: ReturnType<typeof setInterval> | undefined
 let clockOffset = 0
 
@@ -145,13 +212,66 @@ function isFinished(task: Task) {
   return task.state !== 'queued' && task.state !== 'running' && task.state !== 'cancelling' && task.state !== 'trial'
 }
 
+function taskTime(value?: string) {
+  return value
+    ? new Date(value).toLocaleString()
+    : '—'
+}
+
+const runDuration = computed(() => {
+  const task = selected.value
+  if (!task?.startedAt || (!task.finishedAt && task.state !== 'running' && task.state !== 'cancelling'))
+    return '—'
+  const end = task.finishedAt
+    ? Date.parse(task.finishedAt)
+    : clock.value
+  const seconds = Math.max(0, Math.floor((end - Date.parse(task.startedAt)) / 1000))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  return [
+    hours
+      ? `${hours} 小时`
+      : '',
+    minutes
+      ? `${minutes} 分`
+      : '',
+    `${seconds % 60} 秒`,
+  ].filter(Boolean).join(' ')
+})
+
+watch(selectedId, (id, _, onCleanup) => {
+  streamedTask.value = undefined
+  if (!id || tasks.value.some(task => task.id === id && task.state === 'trial'))
+    return
+
+  const source = new EventSource(`/api/v1/tasks/${encodeURIComponent(id)}/events`)
+  onCleanup(() => source.close())
+  source.addEventListener('task', (event: MessageEvent<string>) => {
+    if (selectedId.value !== id)
+      return
+    const task = JSON.parse(event.data) as Task
+    streamedTask.value = task
+    if (isFinished(task)) {
+      source.close()
+      void refresh()
+    }
+  })
+  source.addEventListener('task-trial', () => {
+    source.close()
+    if (selectedId.value === id) {
+      streamedTask.value = undefined
+      void refresh()
+    }
+  })
+})
+
 async function refresh() {
   refreshRequest?.abort()
   const request = new AbortController()
   refreshRequest = request
   const startedAt = Date.now()
   try {
-    const response = await fetch('/api/v1/tasks', { signal: request.signal })
+    const response = await fetch('/api/v1/tasks?summary=true', { signal: request.signal })
     if (!response.ok)
       throw new Error('无法读取后台任务')
     const result: Task[] = await response.json()
@@ -175,7 +295,7 @@ async function refresh() {
           : task.id === selectedId.value
         if (task.kind.startsWith('docker-') && task.state === 'succeeded' && justFinished)
           window.dispatchEvent(new CustomEvent('easy-deploy:docker-updated', { detail: task.kind }))
-        if ((task.kind === 'file-force-delete' || task.kind === 'file-batch') && isFinished(task) && (!previousTask || justFinished))
+        if ((task.kind === 'file-force-delete' || task.kind === 'file-batch' || task.kind === 'file-archive') && isFinished(task) && (!previousTask || justFinished))
           window.dispatchEvent(new Event('easy-deploy:files-updated'))
       }
     }
@@ -276,9 +396,16 @@ async function cancelTask() {
   }
 }
 
+async function pollTasks() {
+  await refresh()
+  if (!polling)
+    return
+  poll = setTimeout(pollTasks, 3000)
+}
+
 onMounted(() => {
-  void refresh()
-  poll = setInterval(() => void refresh(), 3000)
+  polling = true
+  void pollTasks()
   clockTimer = setInterval(() => {
     clock.value = Date.now() + clockOffset
   }, 1000)
@@ -286,7 +413,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  clearInterval(poll)
+  polling = false
+  clearTimeout(poll)
   clearInterval(clockTimer)
   refreshRequest?.abort()
   window.removeEventListener('easy-deploy:open-task', onOpenTask)

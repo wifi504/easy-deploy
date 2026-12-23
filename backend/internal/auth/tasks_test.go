@@ -1,10 +1,149 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 )
+
+func TestRunTasksSharesResourceQueue(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO users(id, username, password_hash) VALUES (1, 'fixture', 'fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan string, 5)
+	releaseFirst := make(chan struct{})
+	work := func(ctx context.Context, task BackgroundTask) (string, error) {
+		started <- task.Title
+		if task.Title == "归档一" {
+			select {
+			case <-releaseFirst:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		return "", nil
+	}
+	for _, job := range []struct{ kind, title string }{
+		{"file-archive", "归档一"},
+		{"docker-image-pull", "拉取镜像"},
+		{"file-batch", "批量文件操作"},
+		{"docker-network-action", "网络设置"},
+		{"apply-trial-ssh", "SSH 试用"},
+	} {
+		if _, err := store.EnqueueTask(ctx, 1, job.kind, job.title, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopped := make(chan error, 1)
+	go func() {
+		stopped <- store.RunTasks(ctx, map[string]TaskHandler{
+			"file-archive": work, "docker-image-pull": work, "file-batch": work,
+			"docker-network-action": work, "apply-trial-ssh": work,
+		})
+	}()
+	defer func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	}()
+	nextStarted := func() string {
+		t.Helper()
+		select {
+		case title := <-started:
+			return title
+		case <-ctx.Done():
+			t.Fatal("等待任务启动超时")
+			return ""
+		}
+	}
+	running := map[string]bool{}
+	for range 3 {
+		running[nextStarted()] = true
+	}
+	if !running["归档一"] || !running["网络设置"] || !running["SSH 试用"] {
+		t.Fatalf("轻量操作和试用变更不应等待资源队列：%v", running)
+	}
+	tasks, err := store.ListTasks(ctx, 1)
+	if err != nil || len(tasks) != 5 || tasks[2].State != "queued" || tasks[3].State != "queued" {
+		t.Fatalf("网络和 I/O 密集任务应继续排队：%+v，%v", tasks, err)
+	}
+	close(releaseFirst)
+	for _, want := range []string{"拉取镜像", "批量文件操作"} {
+		if title := nextStarted(); title != want {
+			t.Fatalf("资源队列应保持入队顺序：%q，预期 %q", title, want)
+		}
+	}
+}
+
+func TestTaskWatchPublishesPersistedOutput(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO users(id, username, password_hash) VALUES (1, 'fixture', 'fixture'), (2, 'other', 'fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.EnqueueTask(ctx, 1, "file-archive", "归档", "private-input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates, stop := store.WatchTask(id)
+	defer stop()
+	assertUpdate := func(state, output string) {
+		t.Helper()
+		select {
+		case <-updates:
+		default:
+			t.Fatal("任务状态变更没有通知订阅方")
+		}
+		task, err := store.TaskForUser(ctx, 1, id)
+		if err != nil || task == nil || task.State != state || task.Output != output || task.Input != "" {
+			t.Fatalf("任务快照：%+v，%v", task, err)
+		}
+		created, createdErr := time.Parse(time.RFC3339Nano, task.Created)
+		started, startedErr := time.Parse(time.RFC3339Nano, task.Started)
+		if createdErr != nil || startedErr != nil || started.Before(created) || task.Actor != "fixture" {
+			t.Fatalf("任务触发信息：%+v", task)
+		}
+		if state == "succeeded" {
+			finished, err := time.Parse(time.RFC3339Nano, task.Finished)
+			if err != nil || finished.Before(started) {
+				t.Fatalf("任务结束时间：%+v", task)
+			}
+		} else if task.Finished != "" {
+			t.Fatalf("任务未结束却记录了结束时间：%+v", task)
+		}
+	}
+	if _, err := store.ClaimTask(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertUpdate("running", "")
+	if err := store.updateTaskOutput(ctx, id, "进度 42%"); err != nil {
+		t.Fatal(err)
+	}
+	assertUpdate("running", "进度 42%")
+	if task, err := store.TaskForUser(ctx, 2, id); err != nil || task != nil {
+		t.Fatalf("其他用户读取了任务：%+v，%v", task, err)
+	}
+	if summaries, err := store.ListTaskSummaries(ctx, 1); err != nil || len(summaries) != 1 || summaries[0].Output != "" {
+		t.Fatalf("任务摘要包含日志：%+v，%v", summaries, err)
+	}
+	if err := store.FinishTask(ctx, id, "succeeded", "完成"); err != nil {
+		t.Fatal(err)
+	}
+	assertUpdate("succeeded", "完成")
+}
 
 func TestDockerMaintenanceTasksAreExclusive(t *testing.T) {
 	store, err := Open(t.TempDir())
@@ -28,7 +167,7 @@ func TestDockerMaintenanceTasksAreExclusive(t *testing.T) {
 		(second == nil && errors.Is(first, ErrDockerMaintenancePending))) {
 		t.Fatalf("应只接受一个安装任务：%v, %v", first, second)
 	}
-	task, err := store.ClaimTask(ctx, false)
+	task, err := store.ClaimTask(ctx)
 	if err != nil || task == nil {
 		t.Fatalf("无法领取安装任务：%v", err)
 	}
@@ -68,10 +207,10 @@ func TestBackgroundTaskRecoveryAndTrialResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task, err := store.ClaimTask(ctx, false); err != nil || task == nil || task.ID != image {
+	if task, err := store.ClaimTask(ctx); err != nil || task == nil || task.ID != image {
 		t.Fatalf("领取 Docker 任务：%+v，%v", task, err)
 	}
-	if task, err := store.ClaimTask(ctx, true); err != nil || task == nil || task.ID != trialID {
+	if task, err := store.ClaimTask(ctx); err != nil || task == nil || task.ID != trialID {
 		t.Fatalf("领取试用任务：%+v，%v", task, err)
 	}
 	deadline := time.Now().Add(time.Minute)

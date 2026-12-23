@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -28,7 +29,9 @@ type User struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db           *sql.DB
+	taskWatchMu  sync.Mutex
+	taskWatchers map[string]map[chan struct{}]struct{}
 }
 
 func Open(dataDir string) (*Store, error) {
