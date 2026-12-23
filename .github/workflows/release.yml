@@ -66,8 +66,10 @@ jobs:
           fi
           printf '%s\n' "$RELEASE_TAG" > internal/version/VERSION
           mkdir -p dist
-          GOARCH=amd64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_amd64 ./cmd/easy-deploy
-          GOARCH=arm64 go build -mod=readonly -trimpath -o dist/easy-deploy_linux_arm64 ./cmd/easy-deploy
+          for arch in amd64 arm64; do
+            bash ../.github/scripts/prepare-archive-tools.sh "$arch"
+            GOARCH="$arch" go build -mod=readonly -trimpath -o "dist/easy-deploy_linux_$arch" ./cmd/easy-deploy
+          done
       - name: 校验并核对制品版本
         working-directory: backend/dist
         run: |
@@ -116,6 +118,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          printf '\n[内置归档组件的授权与源代码](%s/%s/blob/%s/backend/internal/server/archive-tools/.gitkeep)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" >> "$RUNNER_TEMP/release-notes.md"
           if gh release view "$RELEASE_TAG" --json tagName >/dev/null 2>&1; then
             exit 0
           fi

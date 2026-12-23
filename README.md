@@ -74,6 +74,8 @@ pnpm --dir frontend dev
 go -C backend build -o bin/easy-deploy ./cmd/easy-deploy
 ```
 
-开发构建使用源码中的 `DEV`。推送 `vX.Y.Z` 或 `vX.Y.Z-beta.N` 标签后，发布 workflow 先运行 CI Check，再将标签写入构建环境的 `VERSION`，用 `go build` 生成 Linux amd64、arm64 制品，并将它们和 `SHA256SUMS` 上传到 Release。
+开发构建使用源码中的 `DEV`。本地需要构建含归档功能的 Linux 二进制时，先在 Linux 仓库根目录运行 `bash .github/scripts/prepare-archive-tools.sh amd64`。构建 arm64 时将参数改为 `arm64`，每次切换架构都重新准备。
+
+推送 `vX.Y.Z` 或 `vX.Y.Z-beta.N` 标签后，发布 workflow 先运行 CI Check，再将标签写入构建环境的 `VERSION`，用 `go build` 生成内置 7-Zip 和 Bubblewrap 的 Linux amd64、arm64 制品，并将它们和 `SHA256SUMS` 上传到 Release。
 
 本项目采用 [MIT 许可证](LICENSE)。

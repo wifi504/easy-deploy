@@ -37,6 +37,12 @@ jobs:
         run: go vet ./...
       - name: 测试后端
         run: go test -race ./...
+      - name: 验证内置工具可独立压缩解压
+        run: |
+          bash ../.github/scripts/prepare-archive-tools.sh amd64
+          go test -c -o "$RUNNER_TEMP/archive-test" ./internal/server
+          sudo /usr/bin/env PATH=/nonexistent EASY_DEPLOY_TEST_BUNDLED_ARCHIVE=1 \
+            "$RUNNER_TEMP/archive-test" -test.run '^TestBundledArchiveRoundTrip$' -test.v
       - name: 构建后端
         env:
           CGO_ENABLED: '0'

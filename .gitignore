@@ -16,6 +16,10 @@ pnpm-debug.log*
 /backend/easy-deploy.exe
 /backend/internal/webembed/dist/*
 !/backend/internal/webembed/dist/.gitkeep
+/backend/internal/server/archive-tools/7zz
+/backend/internal/server/archive-tools/bwrap
+/backend/internal/server/archive-tools/7zip-license.txt
+/backend/internal/server/archive-tools/bubblewrap-license.txt
 *.test
 *.prof
 coverage.out
