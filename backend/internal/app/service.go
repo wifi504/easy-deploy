@@ -56,7 +56,7 @@ func Serve() int {
 	firewallManager := firewall.NewManager(dataDir, cfg.Server.Port)
 	taskContext, stopTasks := context.WithCancel(context.Background())
 	defer stopTasks()
-	taskHandlers := make(map[string]auth.TaskHandler)
+	taskHandlers := server.DockerTaskHandlers(store)
 	server.RegisterTrialTaskHandlers(taskHandlers, store, policy, firewallManager)
 	go func() {
 		if err := store.RunTasks(taskContext, taskHandlers); err != nil && taskContext.Err() == nil {
