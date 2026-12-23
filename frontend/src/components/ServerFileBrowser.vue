@@ -1,0 +1,1358 @@
+<template>
+  <section ref="fileManagerSection" class="min-w-0">
+    <div v-if="!isPicker" class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="m-0 text-2xl font-semibold">
+        文件管理
+      </h1>
+      <a-button :loading="loading" @click="refresh()">
+        <template #icon>
+          <icon-refresh />
+        </template>
+        刷新
+      </a-button>
+    </div>
+    <a-card :title="isPicker ? '选择目标位置' : '服务器文件'">
+      <template v-if="!isPicker" #extra>
+        <div class="flex flex-wrap items-center gap-2">
+          <div v-if="pendingFiles.size" class="inline-flex items-center gap-1">
+            <a-button size="small" :loading="pasting" :disabled="!canPasteInto(directory)" @click="pasteFiles(directory)">
+              <template #icon>
+                <icon-paste />
+              </template>
+              粘贴 ({{ pendingFiles.size }})
+            </a-button>
+            <a-button type="text" size="small" :disabled="pasting" aria-label="取消待粘贴操作" title="取消待粘贴操作" @click="pendingFiles.clear()">
+              <template #icon>
+                <icon-close />
+              </template>
+            </a-button>
+          </div>
+          <a-dropdown trigger="click" @select="selectCreateAction">
+            <a-button type="primary" size="small">
+              <template #icon>
+                <icon-plus />
+              </template>
+              添加
+              <icon-down class="ml-1" />
+            </a-button>
+            <template #content>
+              <a-doption value="create">
+                创建文件
+              </a-doption>
+              <a-doption value="mkdir">
+                创建文件夹
+              </a-doption>
+              <a-doption value="upload">
+                上传文件
+              </a-doption>
+            </template>
+          </a-dropdown>
+        </div>
+      </template>
+      <div class="mb-4 flex items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1">
+          <a-button :disabled="historyIndex === 0" aria-label="后退" title="后退" @click="stepHistory(-1)">
+            <template #icon>
+              <icon-arrow-left />
+            </template>
+          </a-button>
+          <a-button :disabled="historyIndex >= directoryHistory.length - 1" aria-label="前进" title="前进" @click="stepHistory(1)">
+            <template #icon>
+              <icon-arrow-right />
+            </template>
+          </a-button>
+          <a-button :disabled="directory === '/'" aria-label="上一级目录" title="上一级目录" @click="navigate(parentDirectory)">
+            <template #icon>
+              <icon-arrow-up />
+            </template>
+          </a-button>
+        </div>
+        <a-input v-if="editingPath" ref="pathField" v-model="pathInput" aria-label="目录路径" @press-enter="navigate(pathInput)" @keydown.esc.stop="editingPath = false" @blur="editingPath = false" />
+        <div v-else class="flex min-h-8 min-w-0 flex-1 cursor-text items-center rounded border border-solid border-divider bg-[var(--color-fill-2)] px-2" @click="editPath">
+          <a-scrollbar ref="pathScrollbar" hide outer-class="min-w-0 flex-1" class="overflow-x-auto overflow-y-hidden" @wheel="scrollPath">
+            <div ref="pathContent" class="flex w-max min-w-full items-center whitespace-nowrap">
+              <a-breadcrumb aria-label="当前目录" class="shrink-0 text-sm! [&_.arco-breadcrumb-item]:px-0! [&_.arco-breadcrumb-item-separator]:mx-1.5!">
+                <a-breadcrumb-item v-for="crumb in breadcrumbs" :key="crumb.path">
+                  <button v-if="crumb.path !== directory" type="button" class="cursor-pointer border-0 bg-transparent p-0 text-sm text-[rgb(var(--link-6))] hover:underline" @click.stop="navigate(crumb.path)">
+                    {{ crumb.name }}
+                  </button>
+                  <span v-else aria-current="location">{{ crumb.name }}</span>
+                </a-breadcrumb-item>
+              </a-breadcrumb>
+              <button type="button" class="min-h-8 min-w-4 flex-1 cursor-text border-0 bg-transparent" aria-label="编辑目录路径" title="编辑目录路径" />
+            </div>
+          </a-scrollbar>
+          <a-button type="text" size="mini" class="shrink-0" aria-label="复制路径" title="复制路径" @click.stop="copyText(directory, '已复制路径')">
+            <template #icon>
+              <icon-copy />
+            </template>
+          </a-button>
+        </div>
+      </div>
+      <a-alert v-if="listError" class="mb-3" type="error">
+        {{ listError }}
+      </a-alert>
+      <div v-if="isPicker && (selectableKinds.includes('directory') || selection.length)" class="mb-3 flex flex-wrap items-center gap-2">
+        <a-button v-if="selectableKinds.includes('directory')" :disabled="pickerDisabled || loading || !!listError" @click="selectLocation(directory)">
+          {{ selection.includes(directory) ? '已选当前目录' : '选择当前目录' }}
+        </a-button>
+        <span v-if="selection.length" class="text-sm text-[var(--color-text-2)]">已选 {{ selection.length }} 项</span>
+        <a-button v-if="selection.length" type="text" size="small" :disabled="pickerDisabled" @click="selection = []">
+          清空选择
+        </a-button>
+      </div>
+      <div v-if="!isPicker" class="mb-3 flex flex-wrap items-center gap-2">
+        <a-checkbox :model-value="allPageSelected" :indeterminate="somePageSelected && !allPageSelected" :disabled="loading || busy || !selectablePageEntries.length" @change="togglePage(!!$event)">
+          全选本页
+        </a-checkbox>
+        <a-button size="small" :disabled="!canTransferSelection || busy || pasting" @click="stageSelection('copy')">
+          复制
+        </a-button>
+        <a-button size="small" :disabled="!canTransferSelection || busy || pasting" @click="stageSelection('cut')">
+          剪切
+        </a-button>
+        <a-button size="small" :disabled="!canTransferSelection || busy" @click="openBatchAction('move')">
+          移动
+        </a-button>
+        <a-button size="small" status="danger" :disabled="!selectedEntries.size || busy" @click="openBatchAction('delete')">
+          删除
+        </a-button>
+        <a-button size="small" disabled>
+          压缩
+        </a-button>
+        <span v-if="selectedEntries.size" class="text-sm text-[var(--color-text-2)]">已选 {{ selectedEntries.size }} 项</span>
+      </div>
+      <responsive-management-list
+        :loading="loading"
+        :initial-loading="initialLoading"
+        :page="result.page"
+        :page-size="pageSize"
+        :total="result.total"
+        :total-pages="result.totalPages"
+        :has-next="result.page < result.totalPages"
+        @page-change="refresh"
+        @page-size-change="refresh(1, $event)"
+      >
+        <template #table>
+          <a-table :data="result.items" :columns="visibleColumns" :loading="loading || initialLoading" :pagination="false" :row-class="highlightedRow" row-key="name">
+            <template #name-title>
+              <file-sort-menu v-model="nameSort" label="名称" />
+            </template>
+            <template #kind-title>
+              <file-sort-menu v-model="typeSort" label="类型" />
+            </template>
+            <template #name="{ record }">
+              <div class="flex min-w-0 items-center gap-3" :data-focused-file="record.name === focusedFile ? '' : undefined">
+                <a-checkbox v-if="isPicker && canSelectKind(record.kind)" class="shrink-0" :model-value="selection.includes(entryPath(record.name))" :disabled="pickerDisabled" :aria-label="`选择 ${record.name}`" @change="selectLocation(entryPath(record.name))" />
+                <a-checkbox v-else-if="!isPicker && canBatchSelect(record)" class="shrink-0" :model-value="selectedEntries.has(record.name)" :disabled="busy" :aria-label="`选择 ${record.name}`" @change="toggleEntry(record, !!$event)" />
+                <button v-if="canOpen(record)" type="button" class="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" @click="openEntry(record)">
+                  <component :is="record.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
+                  <span class="truncate" :title="record.name">{{ record.name }}</span>
+                </button>
+                <span v-else class="break-all">{{ record.name }}</span>
+              </div>
+            </template>
+            <template #kind="{ record }">
+              {{ kindLabels[record.kind as EntryKind] }}
+            </template>
+            <template #size="{ record }">
+              <button v-if="!isPicker && record.kind === 'directory'" type="button" :class="sizeActionClass" :disabled="sizeLoading[entryPath(record.name)]" @click="calculateSize(entryPath(record.name))">
+                {{ sizeLabel(entryPath(record.name)) }}
+              </button>
+              <template v-else>
+                {{ record.kind === 'file' ? formatSize(record.size) : '—' }}
+              </template>
+            </template>
+            <template #modified="{ record }">
+              {{ formatDate(record.modified) }}
+            </template>
+            <template #actions="{ record }">
+              <file-entry-actions :kind="record.kind" :download-url="fileURL('content', entryPath(record.name))" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" />
+            </template>
+          </a-table>
+        </template>
+        <template #cards>
+          <div class="mb-3 flex items-center gap-3">
+            <file-sort-menu v-model="nameSort" label="名称" />
+            <file-sort-menu v-model="typeSort" label="类型" />
+          </div>
+          <div v-if="result.items.length" class="grid gap-3 sm:grid-cols-2">
+            <a-card v-for="entry in result.items" :key="entry.name" size="small" class="min-w-0" :class="{ 'bg-[var(--color-primary-light-1)]!': entry.name === focusedFile }" :data-focused-file="entry.name === focusedFile ? '' : undefined">
+              <button v-if="canOpen(entry)" type="button" class="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" @click="openEntry(entry)">
+                <component :is="entry.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
+                <span class="truncate" :title="entry.name">{{ entry.name }}</span>
+              </button>
+              <div v-else class="break-all font-semibold">
+                {{ entry.name }}
+              </div>
+              <div class="my-2 flex flex-wrap gap-x-3 text-xs text-[var(--color-text-2)]">
+                <span>{{ kindLabels[entry.kind] }}</span>
+                <span v-if="entry.kind === 'file'">{{ formatSize(entry.size) }}</span>
+                <button v-else-if="!isPicker && entry.kind === 'directory'" type="button" :class="sizeActionClass" :disabled="sizeLoading[entryPath(entry.name)]" @click="calculateSize(entryPath(entry.name))">
+                  {{ sizeLabel(entryPath(entry.name)) }}
+                </button>
+                <time>{{ formatDate(entry.modified) }}</time>
+              </div>
+              <div v-if="isPicker && canSelectKind(entry.kind)" class="flex justify-end border-0 border-t border-solid border-divider pt-2">
+                <a-checkbox :model-value="selection.includes(entryPath(entry.name))" :disabled="pickerDisabled" :aria-label="`选择 ${entry.name}`" @change="selectLocation(entryPath(entry.name))" />
+              </div>
+              <div v-else-if="!isPicker" class="flex items-center gap-2 border-0 border-t border-solid border-divider pt-2">
+                <file-entry-actions :kind="entry.kind" :download-url="fileURL('content', entryPath(entry.name))" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" />
+                <a-checkbox v-if="canBatchSelect(entry)" class="ml-auto" :model-value="selectedEntries.has(entry.name)" :disabled="busy" :aria-label="`选择 ${entry.name}`" @change="toggleEntry(entry, !!$event)" />
+              </div>
+            </a-card>
+          </div>
+          <a-empty v-else description="没有匹配的文件或目录" />
+        </template>
+      </responsive-management-list>
+    </a-card>
+
+    <app-modal :visible="!!detailsEntry" :title="editingPermissions ? '编辑权限' : '文件属性'" width="min(42rem, 94vw)" :mask-closable="false" @cancel="closeDetails">
+      <card-skeleton v-if="detailsLoading" :widths="['54%', '83%', '45%']" />
+      <a-alert v-else-if="detailsError" type="error">
+        {{ detailsError }}
+      </a-alert>
+      <template v-else-if="detailsEntry && details">
+        <a-descriptions :column="1" size="small" bordered class="wrap-anywhere">
+          <a-descriptions-item label="名称">
+            {{ detailsEntry.name }}
+          </a-descriptions-item>
+          <a-descriptions-item label="类型">
+            {{ kindLabels[detailsEntry.kind] }}
+          </a-descriptions-item>
+          <a-descriptions-item label="位置">
+            {{ detailsDirectory }}
+          </a-descriptions-item>
+          <a-descriptions-item v-if="detailsEntry.kind === 'file'" label="大小">
+            {{ formatSize(details.size) }}（{{ details.size.toLocaleString() }} 字节）
+          </a-descriptions-item>
+          <a-descriptions-item v-else-if="detailsEntry.kind === 'directory'" label="大小">
+            <button type="button" :class="sizeActionClass" :disabled="sizeLoading[detailsPath]" @click="calculateSize(detailsPath)">
+              {{ sizeLabel(detailsPath) }}
+            </button>
+          </a-descriptions-item>
+          <a-descriptions-item label="修改时间">
+            {{ formatDate(details.modified) }}
+          </a-descriptions-item>
+          <a-descriptions-item label="所有者 (UID)">
+            {{ ownershipLabel(details.ownership?.user, details.ownership?.uid) }}
+          </a-descriptions-item>
+          <a-descriptions-item label="用户组 (GID)">
+            {{ ownershipLabel(details.ownership?.group, details.ownership?.gid) }}
+          </a-descriptions-item>
+          <a-descriptions-item label="权限（八进制）">
+            {{ details.mode.toString(8).padStart(4, '0') }}
+          </a-descriptions-item>
+        </a-descriptions>
+        <a-form v-if="editingPermissions" layout="vertical" class="mt-4" :model="permissionDraft">
+          <div class="grid gap-x-3 sm:grid-cols-3">
+            <a-form-item label="所有者 (UID)" required>
+              <a-input v-model="permissionDraft.owner" :disabled="permissionsSaving" />
+            </a-form-item>
+            <a-form-item label="用户组 (GID)" required>
+              <a-input v-model="permissionDraft.group" :disabled="permissionsSaving" />
+            </a-form-item>
+            <a-form-item label="权限（八进制）" required>
+              <a-input v-model="permissionDraft.mode" :max-length="4" :disabled="permissionsSaving" />
+            </a-form-item>
+          </div>
+          <a-checkbox v-if="detailsEntry.kind === 'directory'" v-model="permissionDraft.recursive" :disabled="permissionsSaving">
+            同时应用到子文件和子目录
+          </a-checkbox>
+        </a-form>
+        <h3 class="mb-2 mt-4 text-sm font-semibold">
+          权限
+        </h3>
+        <div v-for="group in permissionGroups" :key="group.label" class="grid gap-1 border-0 border-t border-solid border-divider py-2 sm:grid-cols-[5rem_1fr]">
+          <span>{{ group.label }}</span>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a-checkbox v-for="permission in permissions" :key="permission.label" :model-value="Boolean(permissionBits & (permission.bit << group.shift))" :disabled="!editingPermissions || permissionsSaving" @change="setPermission(permission.bit << group.shift, $event === true)">
+              {{ permission.label }}
+            </a-checkbox>
+            <a-checkbox :model-value="Boolean(permissionBits & group.specialBit)" :disabled="!editingPermissions || permissionsSaving" @change="setPermission(group.specialBit, $event === true)">
+              {{ group.special }}
+            </a-checkbox>
+          </div>
+        </div>
+        <a-alert v-if="permissionError" type="error" class="mt-3">
+          {{ permissionError }}
+        </a-alert>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <a-button v-if="editingPermissions" :disabled="permissionsSaving" @click="editingPermissions = false">
+            取消编辑
+          </a-button>
+          <a-button v-if="editingPermissions" type="primary" :loading="permissionsSaving" @click="savePermissions">
+            保存
+          </a-button>
+          <a-button v-else-if="details && detailsEntry && detailsEntry.kind !== 'symlink' && canOpen(detailsEntry)" type="primary" @click="editPermissions">
+            编辑权限
+          </a-button>
+        </div>
+      </template>
+    </app-modal>
+
+    <app-modal
+      :visible="!!action"
+      :title="action ? actionTitles[action] : ''"
+      :width="action === 'move' ? 'min(64rem, 94vw)' : undefined"
+      :ok-button-props="{ disabled: action === 'move' && !moveSelection.length || action === 'upload' && (uploadScanning || !uploads.length) }"
+      :ok-loading="busy"
+      :mask-closable="false"
+      @cancel="closeAction"
+      @before-ok="submitAction"
+    >
+      <template v-if="action === 'move'">
+        <server-file-browser v-model:selection="moveSelection" mode="picker" :start-directory="directory" :selectable-kinds="['directory']" :picker-disabled="busy" />
+        <p v-if="moveSelection[0]" class="mb-0 break-all">
+          目标目录 {{ moveSelection[0] }}
+        </p>
+      </template>
+      <a-form v-else-if="action !== 'delete'" layout="vertical" :model="{ destination }">
+        <a-form-item v-if="action === 'upload'" label="选择文件" required>
+          <file-upload-dropzone v-model="uploads" v-model:scanning="uploadScanning" :disabled="busy" />
+          <template #extra>
+            单个文件最多 512 MiB。
+          </template>
+        </a-form-item>
+        <a-form-item v-else label="名称" required>
+          <a-input v-model="destination" :disabled="busy" />
+        </a-form-item>
+      </a-form>
+      <div v-else class="space-y-3">
+        <p class="m-0 break-all">
+          删除{{ batchTargets.length ? `所选的 ${batchTargets.length} 项` : `「${target?.name}」` }}？删除后无法恢复。
+        </p>
+        <p class="m-0 text-sm text-[var(--color-text-2)]">
+          {{ forceDelete ? '将递归删除目录及其中的所有内容。' : '普通删除只可删除空目录。' }}
+        </p>
+      </div>
+      <a-alert v-if="actionError" class="mt-3" type="error">
+        {{ actionError }}
+      </a-alert>
+      <template v-if="action === 'delete'" #footer>
+        <app-modal-footer>
+          <template #leading>
+            <label class="flex items-center gap-2">
+              <a-switch v-model="forceDelete" :disabled="busy" aria-label="强制删除" @change="actionError = ''" />
+              强制删除
+            </label>
+          </template>
+          <a-button :disabled="busy" @click="closeAction">
+            取消
+          </a-button>
+          <a-button type="primary" status="danger" :loading="busy" @click="submitAction">
+            {{ forceDelete ? '强制删除' : '删除' }}
+          </a-button>
+        </app-modal-footer>
+      </template>
+    </app-modal>
+
+    <app-modal
+      :visible="!!openedPath"
+      width="min(64rem, 94vw)"
+      :footer="preview?.kind === 'text'"
+      :ok-text="discardPrompt ? '放弃更改' : '保存'"
+      :ok-button-props="{ status: discardPrompt ? 'danger' : undefined, disabled: !dirty }"
+      :ok-loading="saving"
+      :mask-closable="false"
+      @cancel="closePreview"
+      @before-ok="saveOrDiscard"
+    >
+      <template #title>
+        <div class="flex min-w-0 items-center gap-1">
+          <span class="truncate" :title="openedName">{{ openedName }}</span>
+          <a-button type="text" size="mini" class="shrink-0" aria-label="复制文件名" title="复制文件名" @click="copyText(openedName, '已复制文件名')">
+            <template #icon>
+              <icon-copy />
+            </template>
+          </a-button>
+        </div>
+      </template>
+      <card-skeleton v-if="previewLoading" :widths="['42%', '70%', '63%']" />
+      <template v-else-if="preview?.kind === 'text'">
+        <a-alert v-if="discardPrompt || previewError" class="mb-3" :type="discardPrompt ? 'warning' : 'error'">
+          {{ discardPrompt ? '文件有未保存的更改。点击「放弃更改」关闭，或点击取消返回编辑。' : previewError }}
+        </a-alert>
+        <monaco-editor v-model="text" :language="language" :disabled="saving" :label="`编辑 ${openedPath}`" height="min(34rem, 66dvh)" @save="saveText" />
+      </template>
+      <log-viewer
+        v-else-if="preview?.kind === 'text-lines' && !previewError"
+        v-model:follow="followTextEnd"
+        class="h-[min(34rem,66dvh)]"
+        :entries="textLines"
+        :label="openedName"
+        empty-text="无文本内容"
+        @reach-start="loadOlderTextLines"
+      >
+        <template v-if="textLinesBefore || textLinesError" #notice>
+          <div class="mb-2 flex items-center gap-2">
+            <a-button v-if="textLinesBefore" type="text" size="small" :loading="textLinesLoading" @click="loadOlderTextLines">
+              加载更早内容
+            </a-button>
+            <span v-if="textLinesError" class="text-sm text-[rgb(var(--danger-6))]" role="alert">{{ textLinesError }}</span>
+          </div>
+        </template>
+      </log-viewer>
+      <a-alert v-else-if="previewError" type="error">
+        {{ previewError }}
+      </a-alert>
+      <img v-else-if="preview?.kind === 'image'" class="mx-auto block max-h-[68dvh] max-w-full object-contain" :src="mediaURL" :alt="openedPath" @error="previewError = '无法预览此图片'">
+      <video v-else-if="preview?.kind === 'video'" class="mx-auto block max-h-[68dvh] max-w-full" :src="mediaURL" :aria-label="openedPath" controls preload="metadata" @error="previewError = '浏览器无法播放此视频格式'" />
+      <a-empty v-else description="此文件无法在线编辑或预览">
+        <a :href="fileURL('content', openedPath)" download>下载文件</a>
+      </a-empty>
+    </app-modal>
+  </section>
+</template>
+
+<script setup lang="ts">
+import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
+import { Message } from '@arco-design/web-vue'
+import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDown, IconFile, IconFolder, IconPaste, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { fileLanguage } from '@/utils/fileLanguage'
+import { useManagementPage } from '@/utils/managementPage'
+
+type EntryKind = 'directory' | 'file' | 'symlink' | 'special'
+interface FileEntry {
+  name: string
+  kind: EntryKind
+  size: number
+  modified: string
+}
+interface FileDetails {
+  size: number
+  modified: string
+  mode: number
+  ownership?: { user?: string, group?: string, uid: string, gid: string } | null
+}
+const props = withDefaults(defineProps<{
+  mode?: 'manager' | 'picker'
+  startDirectory?: string
+  selectableKinds?: ('file' | 'directory')[]
+  multiple?: boolean
+  pickerDisabled?: boolean
+}>(), {
+  mode: 'manager',
+  startDirectory: '/',
+  selectableKinds: () => ['directory', 'file'],
+})
+const permissionGroups = [
+  {
+    label: '所有者',
+    shift: 6,
+    specialBit: 0o4000,
+    special: '设置用户 ID (SUID)',
+  },
+  {
+    label: '用户组',
+    shift: 3,
+    specialBit: 0o2000,
+    special: '设置组 ID (SGID)',
+  },
+  {
+    label: '其他用户',
+    shift: 0,
+    specialBit: 0o1000,
+    special: '粘滞位 (Sticky)',
+  },
+]
+const permissions = [
+  { label: '读取 (R)', bit: 4 },
+  { label: '写入 (W)', bit: 2 },
+  { label: '执行 (X)', bit: 1 },
+]
+const details = ref<FileDetails>()
+const detailsEntry = ref<FileEntry>()
+const detailsDirectory = ref('/')
+const detailsPath = ref('')
+const editingPermissions = ref(false)
+const permissionsSaving = ref(false)
+const permissionError = ref('')
+const permissionDraft = reactive({
+  owner: '',
+  group: '',
+  mode: '',
+  recursive: false,
+})
+const permissionBits = computed(() => editingPermissions.value
+  ? Number.parseInt(permissionDraft.mode, 8) || 0
+  : details.value?.mode ?? 0)
+const directorySizes = reactive<Record<string, number>>({})
+const sizeLoading = reactive<Record<string, boolean>>({})
+const detailsError = ref('')
+const detailsLoading = ref(false)
+let detailsRequest: AbortController | undefined
+type EntryAction = 'rename' | 'move' | 'delete'
+type FileAction = EntryAction | 'mkdir' | 'create' | 'upload'
+type Preview = { kind: 'text', text: string, encoding: string, version: string } | { kind: 'image' | 'video' | 'binary' | 'text-lines' }
+interface TextLine {
+  cursor: string
+  message: string
+}
+
+const route = useRoute()
+const router = useRouter()
+const selection = defineModel<string[]>('selection', {
+  default: () => [],
+})
+const moveSelection = ref<string[]>([])
+const isPicker = computed(() => props.mode === 'picker')
+const pickerDirectory = ref(props.startDirectory)
+const routeDirectory = computed(() => typeof route.query.path === 'string'
+  ? route.query.path
+  : '/')
+const directory = computed(() => isPicker.value ? pickerDirectory.value : routeDirectory.value)
+const parentDirectory = computed(() => directory.value.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/')
+const focusedFile = computed(() => !isPicker.value && typeof route.query.focus === 'string'
+  ? route.query.focus
+  : '')
+const breadcrumbs = computed(() => {
+  let location = ''
+  return [
+    { name: '根目录', path: '/' },
+    ...directory.value.split('/').filter(Boolean).map((name) => {
+      location += `/${name}`
+      return { name, path: location }
+    }),
+  ]
+})
+const pathInput = ref('/')
+const pathField = useTemplateRef<{ focus: () => void }>('pathField')
+const pathScrollbar = useTemplateRef<{ scrollLeft: (left: number) => void }>('pathScrollbar')
+const pathContent = useTemplateRef<HTMLDivElement>('pathContent')
+const fileManagerSection = useTemplateRef<HTMLElement>('fileManagerSection')
+const editingPath = ref(false)
+const directoryHistory = ref([directory.value])
+const historyIndex = ref(0)
+const listError = ref('')
+const action = ref<FileAction>()
+const forceDelete = ref(false)
+const pendingFiles = reactive(new Map<string, 'copy' | 'cut'>())
+const pasting = ref(false)
+const target = ref<FileEntry>()
+const selectedEntries = reactive(new Map<string, FileEntry>())
+const canTransferSelection = computed(() => selectedEntries.size > 0 && [
+  ...selectedEntries.values(),
+].every(entry => entry.kind !== 'symlink'))
+const batchTargets = ref<FileEntry[]>([])
+const destination = ref('')
+const uploads = ref<{ path: string, file?: File }[]>([])
+const uploadScanning = ref(false)
+const busy = ref(false)
+const actionError = ref('')
+const openedPath = ref('')
+const openedName = computed(() => openedPath.value.slice(openedPath.value.lastIndexOf('/') + 1))
+const preview = ref<Preview>()
+const previewLoading = ref(false)
+const previewError = ref('')
+const textLines = ref<TextLine[]>([])
+const textLinesBefore = ref('')
+const textLinesError = ref('')
+const textLinesLoading = ref(false)
+const followTextEnd = ref(true)
+const text = ref('')
+const saving = ref(false)
+const discardPrompt = ref(false)
+let previewRequest: AbortController | undefined
+const dirty = computed(() => preview.value?.kind === 'text' && text.value !== preview.value.text)
+const language = computed(() => fileLanguage(openedPath.value, preview.value?.kind === 'text'
+  ? preview.value.text
+  : ''))
+const mediaURL = computed(() => fileURL('content', openedPath.value, { preview: 'true' }))
+
+const kindLabels = {
+  directory: '目录',
+  file: '文件',
+  symlink: '符号链接',
+  special: '特殊文件',
+}
+const actionTitles = {
+  rename: '重命名',
+  move: '移动',
+  delete: '删除',
+  mkdir: '新建目录',
+  create: '新建文件',
+  upload: '上传文件',
+}
+const nameSort = ref<'asc' | 'desc' | 'none'>('asc')
+const typeSort = ref<'asc' | 'desc' | 'none'>('asc')
+const columns = [
+  { title: '名称', titleSlotName: 'name-title', slotName: 'name' },
+  {
+    title: '类型',
+    titleSlotName: 'kind-title',
+    slotName: 'kind',
+    width: 90,
+  },
+  { title: '大小', slotName: 'size', width: 110 },
+  { title: '修改时间', slotName: 'modified', width: 175 },
+  { title: '操作', slotName: 'actions', width: 225 },
+]
+const visibleColumns = computed(() => isPicker.value
+  ? columns.slice(0, -1)
+  : columns)
+
+function canSelectKind(kind: EntryKind) {
+  return (kind === 'directory' || kind === 'file') && props.selectableKinds.includes(kind)
+}
+
+function selectLocation(location: string) {
+  if (props.pickerDisabled)
+    return
+  if (!props.multiple) {
+    selection.value = [location]
+    return
+  }
+  selection.value = selection.value.includes(location)
+    ? selection.value.filter(path => path !== location)
+    : [...selection.value, location]
+}
+
+function fileURL(endpoint: string, location: string, params: Record<string, string> = {}) {
+  return `/api/v1/files/${endpoint}?${new URLSearchParams({ path: location, ...params })}`
+}
+
+async function checked(response: Response) {
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new Error(body?.error || (response.status === 404
+      ? '文件管理接口暂不可用'
+      : '文件操作失败'))
+  }
+  return response
+}
+
+function ownershipLabel(name?: string, id?: string) {
+  if (!id)
+    return '—'
+  return name
+    ? `${name} (${id})`
+    : id
+}
+
+async function showDetails(entry: FileEntry) {
+  detailsRequest?.abort()
+  const request = new AbortController()
+  detailsRequest = request
+  detailsEntry.value = entry
+  detailsDirectory.value = directory.value
+  detailsPath.value = entryPath(entry.name)
+  editingPermissions.value = false
+  permissionError.value = ''
+  details.value = undefined
+  detailsError.value = ''
+  detailsLoading.value = true
+  try {
+    const response = await checked(await fetch(fileURL('details', detailsPath.value), { signal: request.signal }))
+    const data = await response.json() as FileDetails
+    if (!request.signal.aborted)
+      details.value = data
+  }
+  catch (error) {
+    if (!request.signal.aborted)
+      detailsError.value = message(error)
+  }
+  finally {
+    if (!request.signal.aborted)
+      detailsLoading.value = false
+  }
+}
+
+function closeDetails() {
+  if (permissionsSaving.value)
+    return
+  detailsRequest?.abort()
+  detailsEntry.value = undefined
+}
+
+function editPermissions() {
+  if (!details.value)
+    return
+  const { ownership, mode } = details.value
+  Object.assign(permissionDraft, {
+    owner: ownership?.user || ownership?.uid || '',
+    group: ownership?.group || ownership?.gid || '',
+    mode: mode.toString(8).padStart(4, '0'),
+    recursive: false,
+  })
+  permissionError.value = ''
+  editingPermissions.value = true
+}
+
+function setPermission(bit: number, enabled: boolean) {
+  const mode = enabled
+    ? permissionBits.value | bit
+    : permissionBits.value & ~bit
+  permissionDraft.mode = mode.toString(8).padStart(4, '0')
+}
+
+async function savePermissions() {
+  const entry = detailsEntry.value
+  if (!entry || permissionsSaving.value)
+    return
+  permissionError.value = ''
+  if (!permissionDraft.owner.trim() || !permissionDraft.group.trim() || !/^[0-7]{3,4}$/.test(permissionDraft.mode)) {
+    permissionError.value = '请输入所有者、用户组和 3 或 4 位八进制权限'
+    return
+  }
+  permissionsSaving.value = true
+  try {
+    await checked(await fetch(fileURL('permissions', detailsPath.value), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(permissionDraft),
+    }))
+    Message.success('权限已保存')
+    await showDetails(entry)
+  }
+  catch (error) {
+    permissionError.value = message(error)
+  }
+  finally {
+    permissionsSaving.value = false
+  }
+}
+
+const sizeActionClass = 'cursor-pointer border-0 bg-transparent p-0 text-left text-sm whitespace-nowrap text-[rgb(var(--link-6))] enabled:hover:underline disabled:cursor-wait'
+
+function sizeLabel(location: string) {
+  if (sizeLoading[location])
+    return '计算中…'
+  const size = directorySizes[location]
+  return size === undefined
+    ? '计算'
+    : formatSize(size)
+}
+
+async function calculateSize(location: string) {
+  if (sizeLoading[location])
+    return
+  sizeLoading[location] = true
+  try {
+    const response = await checked(await fetch(fileURL('size', location)))
+    const { size } = await response.json() as { size: number }
+    directorySizes[location] = size
+  }
+  catch (error) {
+    Message.error(message(error))
+  }
+  finally {
+    delete sizeLoading[location]
+  }
+}
+
+let locateFocusedFile = false
+let linkRequest: AbortController | undefined
+const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<FileEntry>(async (page, size) => {
+  const params = {
+    page: String(page),
+    pageSize: String(size),
+    nameSort: nameSort.value,
+    typeSort: typeSort.value,
+    ...(isPicker.value && !props.selectableKinds.includes('file')
+      ? { directoriesOnly: 'true' }
+      : {}),
+  }
+  const focus = locateFocusedFile ? focusedFile.value : ''
+  locateFocusedFile = false
+  const response = await checked(await fetch(fileURL('list', directory.value, focus
+    ? { ...params, focus }
+    : params)))
+  return await response.json() as ManagementPage<FileEntry>
+})
+const selectablePageEntries = computed(() => result.value.items.filter(canBatchSelect))
+const somePageSelected = computed(() => selectablePageEntries.value.some(entry => selectedEntries.has(entry.name)))
+const allPageSelected = computed(() => selectablePageEntries.value.length > 0 && selectablePageEntries.value.every(entry => selectedEntries.has(entry.name)))
+
+watch(directory, () => selectedEntries.clear())
+watch([nameSort, typeSort], () => {
+  void refresh(1)
+})
+
+watch([directory, pathContent], ([, content]) => {
+  if (content)
+    pathScrollbar.value?.scrollLeft(content.offsetWidth)
+}, { flush: 'post' })
+
+watch([directory, focusedFile], ([value, focus]) => {
+  linkRequest?.abort()
+  if (directoryHistory.value[historyIndex.value] !== value) {
+    directoryHistory.value = [
+      ...directoryHistory.value.slice(0, historyIndex.value + 1),
+      value,
+    ]
+    historyIndex.value = directoryHistory.value.length - 1
+  }
+  editingPath.value = false
+  pathInput.value = value
+  result.value = {
+    ...result.value,
+    items: [],
+    total: 0,
+    totalPages: 0,
+    page: 1,
+    hasNext: false,
+  }
+  locateFocusedFile = !!focus
+  void refresh(1)
+}, { immediate: true })
+
+async function refresh(page?: number, size?: ManagementPageSize) {
+  listError.value = ''
+  const locate = locateFocusedFile
+  try {
+    const next = await loadPage(page, size)
+    if (locate && next) {
+      await nextTick()
+      if (result.value === next)
+        fileManagerSection.value?.querySelector('[data-focused-file]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+  catch (error) {
+    listError.value = message(error)
+  }
+}
+
+function message(error: unknown) {
+  return error instanceof Error
+    ? error.message
+    : '文件操作失败'
+}
+
+function navigate(location: string) {
+  const normalized = location.trim().replace(/\/+$/, '') || '/'
+  if (!normalized.startsWith('/')) {
+    listError.value = '请输入以 / 开头的目录路径'
+    return
+  }
+  if (normalized === directory.value) {
+    editingPath.value = false
+    void refresh(1)
+    return
+  }
+  if (isPicker.value) {
+    pickerDirectory.value = normalized
+    return
+  }
+  void router.push({
+    name: 'files',
+    query: { path: normalized },
+  })
+}
+
+function stepHistory(direction: -1 | 1) {
+  const next = historyIndex.value + direction
+  const location = directoryHistory.value[next]
+  if (location === undefined)
+    return
+  historyIndex.value = next
+  navigate(location)
+}
+
+function scrollPath(event: WheelEvent) {
+  const viewport = event.currentTarget as HTMLElement
+  if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY)
+    return
+
+  const previousLeft = viewport.scrollLeft
+  const unit = event.deltaMode === 1
+    ? 16
+    : event.deltaMode === 2
+      ? viewport.clientWidth
+      : 1
+  viewport.scrollLeft += event.deltaY * unit
+  if (viewport.scrollLeft !== previousLeft)
+    event.preventDefault()
+}
+
+async function editPath() {
+  pathInput.value = directory.value
+  editingPath.value = true
+  await nextTick()
+  pathField.value?.focus()
+}
+
+async function copyText(value: string, successMessage: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    Message.success(successMessage)
+  }
+  catch {
+    Message.error('无法访问剪贴板')
+  }
+}
+
+function entryPath(name: string) {
+  return `${directory.value.replace(/\/$/, '')}/${name}`
+}
+
+function canOpen(entry: FileEntry) {
+  return entry.kind !== 'special'
+}
+
+function highlightedRow(entry: FileEntry) {
+  return entry.name === focusedFile.value
+    ? '[&>td]:bg-[var(--color-primary-light-1)]!'
+    : ''
+}
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleString()
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024)
+    return `${bytes} B`
+  const units = ['KiB', 'MiB', 'GiB', 'TiB']
+  const index = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)) - 1)
+  return `${Number((bytes / 1024 ** (index + 1)).toFixed(2))} ${units[index]}`
+}
+
+function stageFile(entry: FileEntry, mode: 'copy' | 'cut') {
+  if (!pasting.value)
+    pendingFiles.set(entryPath(entry.name), mode)
+}
+
+function canBatchSelect(entry: FileEntry) {
+  return entry.kind === 'file' || entry.kind === 'directory' || entry.kind === 'symlink'
+}
+
+function toggleEntry(entry: FileEntry, checked: boolean) {
+  if (checked)
+    selectedEntries.set(entry.name, entry)
+  else
+    selectedEntries.delete(entry.name)
+}
+
+function togglePage(checked: boolean) {
+  for (const entry of selectablePageEntries.value)
+    toggleEntry(entry, checked)
+}
+
+function stageSelection(mode: 'copy' | 'cut') {
+  for (const entry of selectedEntries.values())
+    stageFile(entry, mode)
+  selectedEntries.clear()
+}
+
+function openBatchAction(operation: 'move' | 'delete') {
+  openAction(operation)
+  batchTargets.value = [
+    ...selectedEntries.values(),
+  ]
+}
+
+function canPasteInto(targetDirectory: string) {
+  const parent = targetDirectory.replace(/\/+$/, '')
+  return !pasting.value && pendingFiles.size > 0 && [
+    ...pendingFiles.keys(),
+  ].every(source =>
+    parent !== source && !parent.startsWith(`${source}/`),
+  )
+}
+
+async function pasteFiles(targetDirectory: string) {
+  if (!canPasteInto(targetDirectory))
+    return
+
+  pasting.value = true
+  try {
+    await enqueueFileBatch({
+      action: 'paste',
+      destination: targetDirectory,
+      entries: [...pendingFiles].map(([path, mode]) => ({ path, mode })),
+    })
+    pendingFiles.clear()
+    Message.success('粘贴已排队，可在后台任务中查看进度')
+  }
+  catch (error) {
+    Message.error(message(error))
+  }
+  finally {
+    pasting.value = false
+  }
+}
+
+async function enqueueFileBatch(input: {
+  action: 'paste' | 'move' | 'delete'
+  destination?: string
+  entries: { path: string, mode?: 'copy' | 'cut' }[]
+}) {
+  await checked(await fetch('/api/v1/files/batch-tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  }))
+}
+
+function openAction(operation: FileAction, entry?: FileEntry) {
+  forceDelete.value = false
+  batchTargets.value = []
+  moveSelection.value = []
+  target.value = entry
+  action.value = operation
+  destination.value = operation === 'rename'
+    ? entry?.name ?? ''
+    : entry
+      ? entryPath(entry.name)
+      : ''
+  uploads.value = []
+  actionError.value = ''
+}
+
+function closeAction() {
+  if (!busy.value && !uploadScanning.value)
+    action.value = undefined
+}
+
+function selectCreateAction(value: unknown) {
+  if (value === 'create' || value === 'mkdir' || value === 'upload')
+    openAction(value)
+}
+
+function canMoveInto(entry: FileEntry, location: string) {
+  const source = entryPath(entry.name)
+  return location !== directory.value && location !== source && !location.startsWith(`${source}/`)
+}
+
+async function submitAction() {
+  if (!action.value || busy.value)
+    return false
+  const operation = action.value
+  const entry = target.value
+  const name = destination.value.trim()
+  actionError.value = ''
+  if (operation === 'upload')
+    return submitUploads()
+  const moveDirectory = moveSelection.value[0]
+  if (operation === 'delete' && forceDelete.value) {
+    return submitForceDelete(batchTargets.value.length
+      ? batchTargets.value
+      : entry
+        ? [entry]
+        : [])
+  }
+  if (batchTargets.value.length && (operation === 'move' || operation === 'delete'))
+    return submitBatchAction(operation, moveDirectory)
+  if (operation === 'move' && (!entry || !moveDirectory || !canMoveInto(entry, moveDirectory))) {
+    actionError.value = '请选择其他目录，目标不能是原目录或所选目录的子目录'
+    return false
+  }
+  if ((!entry || operation === 'rename') && (!name || name.includes('/') || name.includes('\\'))) {
+    actionError.value = '请输入单个文件或目录名称'
+    return false
+  }
+  busy.value = true
+  try {
+    const location = entry
+      ? entryPath(entry.name)
+      : entryPath(name)
+    await checked(await fetch(fileURL('change', location), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: operation === 'move'
+          ? 'rename'
+          : operation,
+        destination: operation === 'move' && moveDirectory && entry
+          ? `${moveDirectory.replace(/\/$/, '')}/${entry.name}`
+          : operation === 'rename'
+            ? entryPath(name)
+            : name,
+      }),
+    }))
+    action.value = undefined
+    Message.success(`${actionTitles[operation]}成功`)
+    void refresh()
+    return true
+  }
+  catch (error) {
+    actionError.value = message(error)
+    return false
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function submitUploads() {
+  if (uploadScanning.value || !uploads.value.length)
+    return false
+  const oversized = uploads.value.find(entry => (entry.file?.size ?? 0) > 512 * 1024 * 1024)
+  if (oversized) {
+    actionError.value = `「${oversized.path}」超过 512 MiB`
+    return false
+  }
+  busy.value = true
+  const parent = directory.value.replace(/\/$/, '')
+  const pending = [...uploads.value].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
+  let completed = 0
+  try {
+    for (const { path, file } of pending) {
+      try {
+        const location = `${parent}/${path}`
+        await checked(file
+          ? await fetch(fileURL('upload', location), { method: 'POST', body: file })
+          : await fetch(fileURL('change', location), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'upload-directory' }),
+            }))
+        uploads.value = uploads.value.filter(entry => entry.path !== path)
+        completed++
+      }
+      catch (error) {
+        actionError.value = `「${path}」上传失败：${message(error)}`
+        return false
+      }
+    }
+    action.value = undefined
+    Message.success('上传成功')
+    return true
+  }
+  finally {
+    busy.value = false
+    if (completed)
+      void refresh()
+  }
+}
+
+async function submitForceDelete(entries: FileEntry[]) {
+  if (!entries.length)
+    return false
+  busy.value = true
+  try {
+    await checked(await fetch('/api/v1/files/delete-tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paths: entries.map(entry => entryPath(entry.name)),
+      }),
+    }))
+    for (const entry of entries)
+      selectedEntries.delete(entry.name)
+    action.value = undefined
+    Message.success('强制删除已排队，可在后台任务中查看进度')
+    return true
+  }
+  catch (error) {
+    actionError.value = message(error)
+    return false
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function submitBatchAction(operation: 'move' | 'delete', moveDirectory?: string) {
+  if (operation === 'move' && (!moveDirectory || batchTargets.value.some(entry => !canMoveInto(entry, moveDirectory)))) {
+    actionError.value = '请选择其他目录，目标不能是原目录或所选目录的子目录'
+    return false
+  }
+  busy.value = true
+  try {
+    const entries = batchTargets.value
+    await enqueueFileBatch({
+      action: operation,
+      destination: moveDirectory,
+      entries: entries.map(entry => ({
+        path: entryPath(entry.name),
+      })),
+    })
+    for (const entry of entries)
+      selectedEntries.delete(entry.name)
+    action.value = undefined
+    Message.success(`${actionTitles[operation]}已排队，可在后台任务中查看进度`)
+    return true
+  }
+  catch (error) {
+    actionError.value = message(error)
+    return false
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function openEntry(entry: FileEntry) {
+  const location = entryPath(entry.name)
+  linkRequest?.abort()
+  if (entry.kind === 'symlink') {
+    const request = new AbortController()
+    linkRequest = request
+    try {
+      const response = await checked(await fetch(fileURL('resolve-link', location), { signal: request.signal }))
+      const target = await response.json() as { path: string, directory: boolean }
+      if (request.signal.aborted)
+        return
+
+      const slash = target.path.lastIndexOf('/')
+      const query = target.directory
+        ? { path: target.path }
+        : {
+            path: target.path.slice(0, slash) || '/',
+            focus: target.path.slice(slash + 1),
+          }
+      if (query.path === directory.value && query.focus === focusedFile.value) {
+        locateFocusedFile = true
+        await refresh(1)
+      }
+      else {
+        await router.push({ name: 'files', query })
+      }
+    }
+    catch (error) {
+      if (!request.signal.aborted)
+        Message.error(message(error))
+    }
+    return
+  }
+  if (entry.kind === 'directory') {
+    navigate(location)
+    return
+  }
+  if (isPicker.value) {
+    if (entry.kind === 'file' && props.selectableKinds.includes('file'))
+      selectLocation(location)
+    return
+  }
+  previewRequest?.abort()
+  const request = new AbortController()
+  previewRequest = request
+  openedPath.value = location
+  preview.value = undefined
+  previewError.value = ''
+  textLines.value = []
+  textLinesBefore.value = ''
+  textLinesError.value = ''
+  textLinesLoading.value = false
+  followTextEnd.value = true
+  discardPrompt.value = false
+  previewLoading.value = true
+  try {
+    const response = await checked(await fetch(fileURL('inspect', location), { signal: request.signal }))
+    const next = await response.json() as Preview
+    if (next.kind === 'text-lines') {
+      const page = await readTextLines(location, request.signal)
+      if (!request.signal.aborted) {
+        textLines.value = page.entries
+        textLinesBefore.value = page.before ?? ''
+      }
+    }
+    if (!request.signal.aborted) {
+      preview.value = next
+      if (next.kind === 'text')
+        text.value = next.text
+    }
+  }
+  catch (error) {
+    if (!request.signal.aborted)
+      previewError.value = message(error)
+  }
+  finally {
+    if (!request.signal.aborted)
+      previewLoading.value = false
+  }
+}
+
+async function readTextLines(location: string, signal: AbortSignal, before?: string) {
+  const response = await checked(await fetch(fileURL('text-lines', location, before
+    ? { before }
+    : {}), { signal }))
+  return await response.json() as { entries: TextLine[], before?: string }
+}
+
+async function loadOlderTextLines() {
+  const request = previewRequest
+  if (!request || !textLinesBefore.value || textLinesLoading.value)
+    return
+  followTextEnd.value = false
+  textLinesLoading.value = true
+  textLinesError.value = ''
+  try {
+    const page = await readTextLines(openedPath.value, request.signal, textLinesBefore.value)
+    if (!request.signal.aborted) {
+      textLines.value = [
+        ...page.entries,
+        ...textLines.value,
+      ]
+      textLinesBefore.value = page.before ?? ''
+    }
+  }
+  catch (error) {
+    if (!request.signal.aborted)
+      textLinesError.value = message(error)
+  }
+  finally {
+    if (!request.signal.aborted)
+      textLinesLoading.value = false
+  }
+}
+
+function closePreview() {
+  if (saving.value)
+    return
+  if (dirty.value) {
+    discardPrompt.value = !discardPrompt.value
+    return
+  }
+  previewRequest?.abort()
+  openedPath.value = ''
+  preview.value = undefined
+}
+
+async function saveText() {
+  const current = preview.value
+  if (current?.kind !== 'text' || !dirty.value || saving.value)
+    return false
+  saving.value = true
+  previewError.value = ''
+  try {
+    const url = fileURL('change', openedPath.value)
+    const response = await checked(await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'save', text: text.value, version: current.version }),
+    }))
+    preview.value = { ...current, text: text.value, version: response.headers.get('X-File-Version') || current.version }
+    Message.success('文件已保存')
+    void refresh()
+    return true
+  }
+  catch (error) {
+    previewError.value = message(error)
+    return false
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+function saveOrDiscard() {
+  if (discardPrompt.value) {
+    if (preview.value?.kind === 'text')
+      text.value = preview.value.text
+    closePreview()
+    return true
+  }
+  void saveText()
+  return false
+}
+
+function refreshAfterDeleteTask() {
+  if (!isPicker.value)
+    void refresh()
+}
+
+onMounted(() => window.addEventListener('easy-deploy:files-updated', refreshAfterDeleteTask))
+onBeforeUnmount(() => {
+  window.removeEventListener('easy-deploy:files-updated', refreshAfterDeleteTask)
+  linkRequest?.abort()
+  previewRequest?.abort()
+  detailsRequest?.abort()
+})
+</script>

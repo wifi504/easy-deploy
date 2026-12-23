@@ -175,6 +175,8 @@ async function refresh() {
           : task.id === selectedId.value
         if (task.kind.startsWith('docker-') && task.state === 'succeeded' && justFinished)
           window.dispatchEvent(new CustomEvent('easy-deploy:docker-updated', { detail: task.kind }))
+        if ((task.kind === 'file-force-delete' || task.kind === 'file-batch') && isFinished(task) && (!previousTask || justFinished))
+          window.dispatchEvent(new Event('easy-deploy:files-updated'))
       }
     }
   }

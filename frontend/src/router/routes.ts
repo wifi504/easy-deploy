@@ -31,6 +31,11 @@ export const routes: RouteRecordRaw[] = [
     name: 'system-services',
     component: () => import('@/views/SystemServicesView.vue'),
   },
+  {
+    path: '/files',
+    name: 'files',
+    component: () => import('@/views/FileManagerView.vue'),
+  },
   ...dockerPages.map(({ key, label }) => ({
     path: `/docker/${key}`,
     name: `docker-${key}`,
