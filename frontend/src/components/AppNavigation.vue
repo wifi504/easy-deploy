@@ -24,14 +24,26 @@
           {{ item.label }}
         </a-menu-item>
       </a-sub-menu>
+      <a-sub-menu v-if="menu === mainMenu" key="docker-management" title="Docker 管理">
+        <template #icon>
+          <icon-storage />
+        </template>
+        <a-menu-item v-for="item in dockerPages" :key="`docker-${item.key}`">
+          <template #icon>
+            <component :is="dockerIcons[item.key]" />
+          </template>
+          {{ item.label }}
+        </a-menu-item>
+      </a-sub-menu>
     </a-menu>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconSafe, IconSettings, IconStorage, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
+import { IconApps, IconArchive, IconArrowLeft, IconCodeSquare, IconDashboard, IconFile, IconLayers, IconSafe, IconSettings, IconShareInternal, IconStorage, IconUser, IconUserGroup } from '@arco-design/web-vue/es/icon'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { dockerPages } from '@/utils/docker'
 
 const emit = defineEmits<{ navigate: [] }>()
 const route = useRoute()
@@ -49,11 +61,25 @@ const serverItems = [
   { name: 'firewall', label: '防火墙管理', icon: IconSafe },
   { name: 'system-services', label: '系统服务管理', icon: IconSettings },
 ]
+const dockerIcons = {
+  containers: IconApps,
+  compose: IconCodeSquare,
+  images: IconLayers,
+  networks: IconShareInternal,
+  volumes: IconStorage,
+  repositories: IconArchive,
+  settings: IconSettings,
+}
 
 const openKeys = ref<string[]>([])
 watch(() => route.name, (name) => {
-  if (serverItems.some(item => item.name === name))
-    openKeys.value = ['server-management']
+  const group = serverItems.some(item => item.name === name)
+    ? 'server-management'
+    : dockerPages.some(item => `docker-${item.key}` === name)
+      ? 'docker-management'
+      : ''
+  if (group && !openKeys.value.includes(group))
+    openKeys.value = [...openKeys.value, group]
 }, { immediate: true })
 
 const personalMenu = {

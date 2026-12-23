@@ -108,6 +108,7 @@ const domains: Record<string, { label: string, color: string }> = {
   'firewall': { label: '防火墙', color: 'arcoblue' },
   'system-service': { label: '系统服务', color: 'green' },
   'host-settings': { label: '通用设置', color: 'cyan' },
+  'docker': { label: 'Docker 管理', color: 'blue' },
 }
 const actionLabels: Record<string, string> = {
   ...hostSettingLabels,

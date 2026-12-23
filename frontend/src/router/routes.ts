@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { dockerPages } from '@/utils/docker'
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -30,6 +31,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'system-services',
     component: () => import('@/views/SystemServicesView.vue'),
   },
+  ...dockerPages.map(({ key, label }) => ({
+    path: `/docker/${key}`,
+    name: `docker-${key}`,
+    component: () => import('@/views/DockerView.vue'),
+    props: { kind: key, title: label },
+  })),
   {
     path: '/personal-settings',
     name: 'personal-settings',
