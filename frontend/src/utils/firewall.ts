@@ -95,11 +95,7 @@ async function changeFirewall(path: string, body: FirewallChange | Record<string
   return response
 }
 
-export async function startFirewallTrial(change: FirewallChange): Promise<FirewallTrial> {
-  const response = await changeFirewall('', change)
+export async function startFirewallTrial(change: FirewallChange): Promise<{ id: string }> {
+  const response = await changeFirewall('?background=true', change)
   return response.json()
-}
-
-export async function finishFirewallTrial(trial: FirewallTrial, resolution: 'confirm' | 'rollback') {
-  await changeFirewall(`/${encodeURIComponent(trial.id)}/${resolution}`, {})
 }

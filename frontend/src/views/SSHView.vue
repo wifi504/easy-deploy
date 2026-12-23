@@ -15,14 +15,6 @@
       {{ error }}
     </a-alert>
     <template v-else-if="!state || state.ssh?.available">
-      <configuration-trial-card
-        v-if="state?.pendingUntil"
-        title="试用变更 · SSH"
-        :deadline="state.pendingUntil"
-        guidance="请从另一终端验证新的 SSH 连接。"
-        @confirm="openPolicy('confirm')"
-        @rollback="openPolicy('rollback')"
-      />
       <a-card title="OpenSSH 状态" :aria-busy="!state || loading">
         <dl class="m-0 grid grid-cols-1 gap-3 @min-[24rem]:grid-cols-2 @min-[44rem]:grid-cols-3">
           <template v-if="!state">
@@ -33,7 +25,7 @@
               {{ item.label }}
               <a-tooltip
                 v-if="item.key !== 'service' && item.key !== 'socket'"
-                :content="state?.pendingUntil ? '请先确认或回退当前试用变更，再修改 SSH 设置。' : `设置${item.label}`"
+                :content="state?.pendingUntil ? '请先在后台任务中确认或回退当前试用变更。' : `设置${item.label}`"
               >
                 <span class="inline-flex" :tabindex="state?.pendingUntil ? 0 : undefined">
                   <a-button type="text" size="mini" :aria-label="`设置${item.label}`" :disabled="!!state?.pendingUntil" :class="{ 'pointer-events-none': !!state?.pendingUntil }" @click="openSetting(item.key)">
@@ -62,7 +54,7 @@
       </a-card>
       <a-card title="系统用户">
         <template #extra>
-          <a-button type="primary" :disabled="!state" @click="openCreate">
+          <a-button type="primary" size="small" :disabled="!state" @click="openCreate">
             <template #icon>
               <icon-plus />
             </template>
@@ -317,48 +309,40 @@
         {{ actionError }}
       </a-alert>
     </app-modal>
-    <app-modal v-model:visible="policyDialog" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : policyButtonLabels[policyAction]" :ok-loading="saving" @before-ok="savePolicy">
+    <app-modal v-model:visible="policyDialog" :title="policyTitle" :hide-cancel="!!policyBlocked" :ok-text="policyBlocked ? '关闭' : '试用变更'" :ok-loading="saving" @before-ok="savePolicy">
       <a-alert v-if="policyBlocked" type="info">
         {{ policyBlocked }}
       </a-alert>
-      <p v-else-if="policyAction === 'confirm'" class="m-0">
-        请用新配置建立一个新的 SSH 连接并登录。确认后将保留本次变更，停止自动回退。
-      </p>
-      <p v-else-if="policyAction === 'rollback'" class="m-0">
-        确认后将立即恢复本次变更前的 SSH 配置。恢复过程中，已有 SSH 会话可能中断。
-      </p>
       <a-form v-else :model="policyForm" layout="vertical">
-        <template v-if="policyAction === 'apply'">
-          <a-form-item v-if="setting === 'rootLogin'" label="root 直接登录策略">
-            <a-select v-model="policyForm.rootLogin" placeholder="选择策略">
-              <a-option value="no">
-                禁止直接登录
-              </a-option>
-              <a-option value="prohibit-password">
-                禁止密码与键盘交互认证
-              </a-option>
-              <a-option value="yes">
-                允许直接登录，使用主机现有认证配置
-              </a-option>
-            </a-select>
-          </a-form-item>
-          <a-form-item v-if="setting === 'port'" label="新 SSH 端口">
-            <a-input-number v-model="policyForm.port" :min="1" :max="65535" :precision="0" />
-          </a-form-item>
-          <a-form-item v-if="setting === 'passwordAuth' || setting === 'publicKeyAuth'" :label="settingLabels[setting]">
-            <a-select v-model="policyForm.authentication">
-              <a-option value="yes">
-                启用
-              </a-option>
-              <a-option value="no">
-                关闭
-              </a-option>
-            </a-select>
-          </a-form-item>
-          <p class="m-0 text-sm text-[var(--color-text-2)]">
-            {{ policyForm.port ? `端口将立即切换：${state?.ssh?.ports?.join(', ')} → ${policyForm.port}。请先放行新端口；现有会话可能中断。试用变更后，请验证新连接并确认保留。超时会自动回退。` : '试用变更后，请验证新的 SSH 连接并确认保留。超时会自动回退。' }}
-          </p>
-        </template>
+        <a-form-item v-if="setting === 'rootLogin'" label="root 直接登录策略">
+          <a-select v-model="policyForm.rootLogin" placeholder="选择策略">
+            <a-option value="no">
+              禁止直接登录
+            </a-option>
+            <a-option value="prohibit-password">
+              禁止密码与键盘交互认证
+            </a-option>
+            <a-option value="yes">
+              允许直接登录，使用主机现有认证配置
+            </a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item v-if="setting === 'port'" label="新 SSH 端口">
+          <a-input-number v-model="policyForm.port" :min="1" :max="65535" :precision="0" />
+        </a-form-item>
+        <a-form-item v-if="setting === 'passwordAuth' || setting === 'publicKeyAuth'" :label="settingLabels[setting]">
+          <a-select v-model="policyForm.authentication">
+            <a-option value="yes">
+              启用
+            </a-option>
+            <a-option value="no">
+              关闭
+            </a-option>
+          </a-select>
+        </a-form-item>
+        <p class="m-0 text-sm text-[var(--color-text-2)]">
+          {{ policyForm.port ? `端口将立即切换：${state?.ssh?.ports?.join(', ')} → ${policyForm.port}。请先放行新端口；现有会话可能中断。试用变更后，请验证新连接并确认保留。超时会自动回退。` : '试用变更后，请验证新的 SSH 连接并确认保留。超时会自动回退。' }}
+        </p>
       </a-form>
       <a-alert v-if="actionError" type="error">
         {{ actionError }}
@@ -372,7 +356,7 @@ import type { ManagementPageSize } from '@/utils/managementPage'
 import type { PublicKey, SSHStatus, SystemAccount } from '@/utils/ssh'
 import { Message } from '@arco-design/web-vue'
 import { IconCopy, IconDelete, IconLock, IconPlus, IconRefresh, IconSafe, IconSettings } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useManagementPage } from '@/utils/managementPage'
 import { ssh } from '@/utils/ssh'
 import '@arco-design/web-vue/es/message/style/css.js'
@@ -494,31 +478,20 @@ const { result: userPage, pageSize: userPageSize, loading: usersLoading, initial
 const saving = ref(false)
 const dialog = ref(false)
 const policyDialog = ref(false)
-const policyAction = ref<'apply' | 'confirm' | 'rollback'>('apply')
-const policyButtonLabels = { apply: '试用变更', confirm: '确认保留', rollback: '立即回退' }
-const policyTitles = {
-  apply: '修改 SSH 登录策略和端口',
-  confirm: '确认新 SSH 连接',
-  rollback: '回退 SSH 配置',
-}
 const setting = ref<Setting>('rootLogin')
 const policyBlocked = computed(() => {
   const status = state.value?.ssh
-  if (policyAction.value === 'confirm' || policyAction.value === 'rollback')
-    return ''
   if (state.value?.pendingUntil)
-    return '请先确认或回退当前试用变更。'
+    return '请先在后台任务中确认或回退当前试用变更。'
   if (status?.socketState === 'active' && setting.value === 'port')
     return ''
   if (!status?.unit)
     return '未识别到可管理的 SSH 服务。'
-  if (policyAction.value === 'apply' && status.serviceState !== 'active')
+  if (status.serviceState !== 'active')
     return '请先在主机控制台启动 SSH 服务，再修改配置。'
   return ''
 })
-const policyTitle = computed(() => policyAction.value === 'apply'
-  ? `设置${settingLabels[setting.value]}`
-  : policyTitles[policyAction.value])
+const policyTitle = computed(() => `设置${settingLabels[setting.value]}`)
 const policyForm = reactive({
   rootLogin: '',
   authentication: '',
@@ -758,11 +731,6 @@ function openChange(operation: typeof action.value, fingerprint = '') {
 
 function openSetting(key: Setting) {
   setting.value = key
-  openPolicy('apply')
-}
-
-function openPolicy(operation: typeof policyAction.value) {
-  policyAction.value = operation
   actionError.value = ''
   const current = state.value?.ssh?.rootLogin
   Object.assign(policyForm, {
@@ -782,14 +750,14 @@ function openPolicy(operation: typeof policyAction.value) {
 async function savePolicy() {
   if (policyBlocked.value)
     return true
-  if (policyAction.value === 'apply' && setting.value === 'port' && !policyForm.port) {
+  if (setting.value === 'port' && !policyForm.port) {
     actionError.value = '请输入新端口。'
     return false
   }
   saving.value = true
   actionError.value = ''
   try {
-    await ssh.policy(policyAction.value, {
+    const payload = {
       rootLogin: setting.value === 'rootLogin'
         ? policyForm.rootLogin || ''
         : '',
@@ -802,9 +770,9 @@ async function savePolicy() {
       publicKeyAuth: setting.value === 'publicKeyAuth'
         ? policyForm.authentication || ''
         : '',
-    })
-    await load()
-    Message.success('操作已完成')
+    }
+    const task = await ssh.queuePolicy(payload)
+    window.dispatchEvent(new CustomEvent('easy-deploy:open-task', { detail: task.id }))
     return true
   }
   catch (cause) {
@@ -846,5 +814,9 @@ async function save() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  window.addEventListener('easy-deploy:trial-updated', load)
+})
+onUnmounted(() => window.removeEventListener('easy-deploy:trial-updated', load))
 </script>

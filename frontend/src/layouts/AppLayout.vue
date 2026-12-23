@@ -19,9 +19,12 @@
           </a-tag>
         </router-link>
       </div>
-      <div class="hidden min-w-0 items-center gap-3 lg:flex">
-        <theme-switcher />
-        <panel-user-menu :username="username" @logout="$emit('logout')" />
+      <div class="flex min-w-0 items-center gap-3">
+        <background-tasks />
+        <div class="hidden items-center gap-3 lg:flex">
+          <theme-switcher />
+          <panel-user-menu :username="username" @logout="$emit('logout')" />
+        </div>
       </div>
     </header>
     <div class="flex min-h-0 min-w-0 flex-1">
@@ -36,7 +39,7 @@
         </main>
       </a-scrollbar>
     </div>
-    <a-drawer v-model:visible="navigationOpen" placement="left" width="min(18rem, 85vw)" title="Easy Deploy" :body-style="{ padding: 0, overflow: 'hidden' }">
+    <app-drawer v-model:visible="navigationOpen" placement="left" width="min(18rem, 85vw)" title="Easy Deploy" :body-style="{ padding: 0, overflow: 'hidden' }">
       <a-scrollbar outer-class="h-full" class="h-full overflow-auto">
         <app-navigation
           class="pt-2 [--color-menu-light-bg:transparent] [&_.arco-menu-item]:px-2!"
@@ -49,13 +52,14 @@
           <panel-user-menu :username="username" position="tr" @navigate="navigationOpen = false" @logout="$emit('logout')" />
         </div>
       </template>
-    </a-drawer>
+    </app-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { IconMenu } from '@arco-design/web-vue/es/icon'
 import { ref } from 'vue'
+import BackgroundTasks from '../components/BackgroundTasks.vue'
 
 defineProps<{ username: string, version?: string }>()
 defineEmits<{ logout: [] }>()

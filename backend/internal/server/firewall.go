@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,10 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if c.Query("background") == "true" {
+			queueConfigurationTrial(c, store, "apply-trial-firewall", "防火墙试用变更", input)
+			return
+		}
 		actor := c.MustGet("panelUser").(*auth.User)
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 45*time.Second)
 		defer cancel()
@@ -48,6 +53,11 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 			}
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
+		}
+		taskCtx, stopTask := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stopTask()
+		if err := store.RecordTrialTask(taskCtx, actor.ID, "firewall-trial:"+trial.ID, "firewall-trial", "防火墙试用变更", trial.Deadline); err != nil {
+			logging.AppServer.Error("记录防火墙试用任务失败：%v", err)
 		}
 		c.JSON(http.StatusOK, trial)
 	})
@@ -74,12 +84,22 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 		defer audit()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 45*time.Second)
 		defer cancel()
+		outcome := "cancelled"
+		message := "已回退防火墙配置"
 		err := manager.Finish(ctx, c.Param("id"), resolution == "confirm", false, func(id int64, detail string) error {
+			if strings.HasSuffix(detail, "（已确认）") {
+				outcome, message = "succeeded", "已确认保留防火墙配置"
+			}
 			return store.FinishHostAudit(ctx, id, detail)
 		})
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
+		}
+		taskCtx, stopTask := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stopTask()
+		if err := store.ResolveTrialTask(taskCtx, "firewall-trial:"+c.Param("id"), outcome, message); err != nil {
+			logging.AppServer.Error("更新防火墙试用任务失败：%v", err)
 		}
 		c.Status(http.StatusNoContent)
 	})

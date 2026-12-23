@@ -56,6 +56,15 @@ func (m *PolicyManager) Pending() (time.Time, error) {
 	return change.Deadline, err
 }
 
+func (m *PolicyManager) PendingIfIdle() (time.Time, error) {
+	if !m.mu.TryLock() {
+		return time.Time{}, nil
+	}
+	defer m.mu.Unlock()
+	change, err := m.read()
+	return change.Deadline, err
+}
+
 func (m *PolicyManager) Apply(ctx context.Context, policy Policy) (time.Time, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -203,36 +212,49 @@ func (m *PolicyManager) begin(ctx context.Context, change pendingChange) (time.T
 }
 
 func (m *PolicyManager) Finish(ctx context.Context, keep bool) error {
+	_, _, err := m.FinishTrial(ctx, keep, time.Time{})
+	return err
+}
+
+func (m *PolicyManager) FinishTrial(ctx context.Context, keep bool, expected time.Time) (time.Time, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	change, err := m.read()
 	if err != nil || change.Deadline.IsZero() {
-		return errors.New("没有待确认的 SSH 试用变更")
+		return time.Time{}, false, errors.New("没有待确认的 SSH 试用变更")
+	}
+	if !expected.IsZero() && !change.Deadline.Equal(expected) {
+		return time.Time{}, false, errors.New("SSH 试用变更已更新，请刷新后重试")
 	}
 	if !keep || !time.Now().Before(change.Deadline) {
-		return m.rollback(ctx, change)
+		return change.Deadline, false, m.rollback(ctx, change)
 	}
 	if !bytes.Equal(change.Final, change.Trial) {
 		if err := putConfig(ctx, change, change.Trial, change.Final); err != nil {
 			fallback, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			return errors.Join(err, m.rollback(fallback, change))
+			return change.Deadline, false, errors.Join(err, m.rollback(fallback, change))
 		}
 	}
 	if err := os.Remove(m.file); err != nil {
-		return err
+		return change.Deadline, false, err
 	}
-	return nil
+	return change.Deadline, true, nil
 }
 
 func (m *PolicyManager) Recover(ctx context.Context) error {
+	_, err := m.RecoverTrial(ctx)
+	return err
+}
+
+func (m *PolicyManager) RecoverTrial(ctx context.Context) (time.Time, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	change, err := m.read()
 	if err != nil || change.Deadline.IsZero() || time.Now().Before(change.Deadline) {
-		return err
+		return time.Time{}, err
 	}
-	return m.rollback(ctx, change)
+	return change.Deadline, m.rollback(ctx, change)
 }
 
 func (m *PolicyManager) rollback(ctx context.Context, change pendingChange) error {

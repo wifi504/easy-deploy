@@ -14,16 +14,6 @@
     <a-alert v-if="error" type="error">
       {{ error }}
     </a-alert>
-    <configuration-trial-card
-      v-if="trial"
-      title="试用变更 · 防火墙"
-      :deadline="trial.deadline"
-      guidance="请确认面板仍可访问，并从另一终端验证新的 SSH 连接。"
-      :busy="resolving"
-      :error="resolutionError"
-      @confirm="resolveTrial('confirm')"
-      @rollback="resolveTrial('rollback')"
-    />
     <a-card v-if="(!error && initialLoading) || backends.length" title="防火墙状态" :aria-busy="loading || initialLoading">
       <div class="grid gap-3 @min-[30rem]:grid-cols-2 @min-[45rem]:grid-cols-3">
         <template v-if="initialLoading">
@@ -160,7 +150,7 @@
           <div v-if="ruleBackends.length" class="mr-4 shrink-0">
             <disabled-action-hint :reason="trialLockReason">
               <a-dropdown v-if="ruleBackends.length > 1" trigger="click" position="br" popup-container="body" @select="selectRuleBackend">
-                <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" :disabled="loading || !!trial">
+                <a-button :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial">
                   <template #icon>
                     <icon-plus />
                   </template>
@@ -172,7 +162,7 @@
                   </a-doption>
                 </template>
               </a-dropdown>
-              <a-button v-else :class="{ 'pointer-events-none': !!trial }" type="primary" :disabled="loading || !!trial" @click="selectRuleBackend(ruleBackends[0])">
+              <a-button v-else :class="{ 'pointer-events-none': !!trial }" type="primary" size="small" :disabled="loading || !!trial" @click="selectRuleBackend(ruleBackends[0])">
                 <template #icon>
                   <icon-plus />
                 </template>
@@ -387,9 +377,9 @@
 import type { FirewallAction, FirewallBackend, FirewallChange, FirewallDirection, FirewallEngine, FirewallOperation, FirewallRule, FirewallRuleInput, FirewallTrial, NativeFirewall } from '@/utils/firewall'
 import type { ManagementPageSize } from '@/utils/managementPage'
 import { IconDelete, IconEdit, IconLock, IconPlus, IconPoweroff, IconRefresh, IconSettings } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { AuthResponseError } from '@/utils/auth'
-import { finishFirewallTrial, readFirewallRules, startFirewallTrial } from '@/utils/firewall'
+import { readFirewallRules, startFirewallTrial } from '@/utils/firewall'
 import { useManagementPage } from '@/utils/managementPage'
 
 const emit = defineEmits<{ sessionChanged: [] }>()
@@ -420,9 +410,7 @@ const ruleBackends = computed(() => {
   return available
 })
 const trial = ref<FirewallTrial>()
-const trialLockReason = computed(() => trial.value ? '请先确认或回退当前试用变更，再修改防火墙。' : undefined)
-const resolving = ref(false)
-const resolutionError = ref('')
+const trialLockReason = computed(() => trial.value ? '请先在后台任务中确认或回退当前试用变更。' : undefined)
 const operation = ref<FirewallOperation>('add')
 const operationLabels: Record<FirewallOperation, string> = {
   add: '新增规则',
@@ -580,8 +568,8 @@ function buildChange(): FirewallChange {
 async function saveRule() {
   ruleFormError.value = ''
   try {
-    trial.value = await startFirewallTrial(buildChange())
-    await load(result.value.page)
+    const task = await startFirewallTrial(buildChange())
+    window.dispatchEvent(new CustomEvent('easy-deploy:open-task', { detail: task.id }))
     return true
   }
   catch (cause) {
@@ -594,38 +582,13 @@ async function saveRule() {
   }
 }
 
-async function resolveTrial(resolution: 'confirm' | 'rollback') {
-  if (!trial.value)
-    return
-  resolutionError.value = ''
-  resolving.value = true
-  try {
-    await finishFirewallTrial(trial.value, resolution)
-    await load(result.value.page)
-  }
-  catch (cause) {
-    if (cause instanceof AuthResponseError && cause.status === 401)
-      emit('sessionChanged')
-    resolutionError.value = cause instanceof Error
-      ? cause.message
-      : '无法处理防火墙的试用变更'
-  }
-  finally {
-    resolving.value = false
-  }
+function updateTrialState() {
+  void load(result.value.page)
 }
 
-watch(trial, (pending, _previous, cleanup) => {
-  if (!pending)
-    return
-  const remaining = new Date(pending.deadline).getTime() - Date.now()
-  if (remaining < 0)
-    return
-  const timer = setTimeout(() => {
-    void load(result.value.page)
-  }, remaining + 3000)
-  cleanup(() => clearTimeout(timer))
+onMounted(() => {
+  void load(1)
+  window.addEventListener('easy-deploy:trial-updated', updateTrialState)
 })
-
-onMounted(() => load(1))
+onUnmounted(() => window.removeEventListener('easy-deploy:trial-updated', updateTrialState))
 </script>

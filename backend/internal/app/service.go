@@ -54,6 +54,15 @@ func Serve() int {
 	}
 	policy := management.NewPolicyManager(dataDir)
 	firewallManager := firewall.NewManager(dataDir, cfg.Server.Port)
+	taskContext, stopTasks := context.WithCancel(context.Background())
+	defer stopTasks()
+	taskHandlers := make(map[string]auth.TaskHandler)
+	server.RegisterTrialTaskHandlers(taskHandlers, store, policy, firewallManager)
+	go func() {
+		if err := store.RunTasks(taskContext, taskHandlers); err != nil && taskContext.Err() == nil {
+			logging.AppServer.Error("后台任务执行器退出：%v", err)
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
@@ -65,11 +74,15 @@ func Serve() int {
 				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err = policy.Recover(ctx)
-			cancel()
+			deadline, err := policy.RecoverTrial(ctx)
 			if err != nil {
 				logging.AppSSH.Error("检查待回退 SSH 配置失败：%v", err)
+			} else if !deadline.IsZero() {
+				if err := store.ResolveTrialTask(ctx, auth.SSHTrialTaskID(deadline), "cancelled", "已超时回退 SSH 配置"); err != nil {
+					logging.AppSSH.Error("更新 SSH 试用任务失败：%v", err)
+				}
 			}
+			cancel()
 		}
 	}()
 	httpServer := &http.Server{

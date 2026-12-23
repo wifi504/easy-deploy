@@ -81,6 +81,9 @@ func Open(dataDir string) (*Store, error) {
 	if err == nil {
 		err = migratePanelUsers(db)
 	}
+	if err == nil {
+		err = migrateBackgroundTasks(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err

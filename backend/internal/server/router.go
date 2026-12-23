@@ -38,6 +38,7 @@ func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallMana
 	registerFirewall(api, store, firewallManager)
 	registerSystemServices(api, store)
 	registerHostSettings(api, store)
+	registerBackgroundTasks(api, store, policy, firewallManager)
 	router.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 		defer cancel()

@@ -18,13 +18,14 @@ type sshChange struct {
 	PasswordAuth  string `json:"passwordAuth"`
 	PublicKeyAuth string `json:"publicKeyAuth"`
 
-	SystemPassword string `json:"systemPassword"`
-	PublicKey      string `json:"publicKey"`
-	Fingerprint    string `json:"fingerprint"`
-	Challenge      string `json:"challenge"`
-	Signature      string `json:"signature"`
-	RootLogin      string `json:"rootLogin"`
-	Port           int    `json:"port"`
+	SystemPassword string    `json:"systemPassword"`
+	PublicKey      string    `json:"publicKey"`
+	Fingerprint    string    `json:"fingerprint"`
+	Challenge      string    `json:"challenge"`
+	Signature      string    `json:"signature"`
+	RootLogin      string    `json:"rootLogin"`
+	Port           int       `json:"port"`
+	TrialDeadline  time.Time `json:"trialDeadline"`
 	management.DeleteAccountRequest
 	SudoEnabled *bool `json:"enabled"`
 }
@@ -207,6 +208,11 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 25*time.Second)
 		defer cancel()
 		operation := c.Param("operation")
+		if operation == "apply" && c.Query("background") == "true" {
+			queueConfigurationTrial(c, store, "apply-trial-ssh", "SSH 试用变更",
+				management.Policy{RootLogin: input.RootLogin, Port: input.Port, PasswordAuth: input.PasswordAuth, PublicKeyAuth: input.PublicKeyAuth})
+			return
+		}
 		var detail string
 		switch operation {
 		case "apply":
@@ -225,15 +231,30 @@ func registerSSH(api *gin.RouterGroup, store *auth.Store, policy *management.Pol
 		}
 		defer finishAudit()
 		var err error
+		var deadline time.Time
+		var kept bool
 		switch operation {
 		case "apply":
-			_, err = policy.Apply(ctx, management.Policy{RootLogin: input.RootLogin, Port: input.Port, PasswordAuth: input.PasswordAuth, PublicKeyAuth: input.PublicKeyAuth})
+			deadline, err = policy.Apply(ctx, management.Policy{RootLogin: input.RootLogin, Port: input.Port, PasswordAuth: input.PasswordAuth, PublicKeyAuth: input.PublicKeyAuth})
 		case "confirm", "rollback":
-			err = policy.Finish(ctx, operation == "confirm")
+			deadline, kept, err = policy.FinishTrial(ctx, operation == "confirm", input.TrialDeadline)
 		}
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 		} else {
+			taskCtx, stopTask := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stopTask()
+			var taskErr error
+			if operation == "apply" {
+				taskErr = store.RecordTrialTask(taskCtx, user.ID, auth.SSHTrialTaskID(deadline), "ssh-trial", "SSH 试用变更", deadline)
+			} else if kept {
+				taskErr = store.ResolveTrialTask(taskCtx, auth.SSHTrialTaskID(deadline), "succeeded", "已确认保留 SSH 配置")
+			} else {
+				taskErr = store.ResolveTrialTask(taskCtx, auth.SSHTrialTaskID(deadline), "cancelled", "已回退 SSH 配置")
+			}
+			if taskErr != nil {
+				logging.AppSSH.Error("更新 SSH 试用任务失败：%v", taskErr)
+			}
 			c.Status(http.StatusNoContent)
 		}
 		logging.AppSSH.Info("面板用户 ID %d，SSH 服务操作 %s，状态 %d", user.ID, operation, c.Writer.Status())

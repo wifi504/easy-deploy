@@ -64,6 +64,6 @@ export const ssh = {
     request<{ challenge: string }>(`users/${encodeURIComponent(name)}/key-challenge`, {}),
   change: (name: string, operation: string, payload: Record<string, string>) =>
     request<PublicKey[] | undefined>(`users/${encodeURIComponent(name)}/${operation}`, payload),
-  policy: (operation: string, payload: Record<string, string | number | boolean>) =>
-    request<void>(`policy/${operation}`, payload),
+  queuePolicy: (payload: Record<string, string | number | boolean>) =>
+    request<{ id: string }>('policy/apply?background=true', payload),
 }
