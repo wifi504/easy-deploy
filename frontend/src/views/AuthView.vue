@@ -26,7 +26,7 @@
             初始化码有效期为 15 分钟。过期后，在服务器终端运行以下命令重新生成。
           </p>
           <div class="flex items-center gap-2">
-            <code class="min-w-0 flex-1 break-all">{{ renewCodeCommand }}</code>
+            <monaco-editor :model-value="renewCodeCommand" language="shell" label="重新生成初始化码命令" readonly height="5rem" />
             <a-button type="text" size="small" html-type="button" aria-label="复制命令" title="复制命令" @click="copyCommand(renewCodeCommand)">
               <template #icon>
                 <icon-copy />
@@ -44,7 +44,7 @@
           {{ setup ? '创建用户' : '登录' }}
         </a-button>
       </a-form>
-      <details v-if="!setup" class="mt-4 text-sm text-[var(--color-text-2)]">
+      <details v-if="!setup" class="mt-4 text-sm text-[var(--color-text-2)]" @toggle="recoveryExpanded = ($event.currentTarget as HTMLDetailsElement).open">
         <summary class="cursor-pointer">
           无法登录？
         </summary>
@@ -53,7 +53,7 @@
             在服务器终端执行命令，重置密码并启用已有面板用户。请将「用户名」替换为要恢复的用户名。
           </p>
           <div class="mt-2 flex items-center gap-2">
-            <code class="min-w-0 flex-1 break-all">{{ recoveryCommand }}</code>
+            <monaco-editor v-if="recoveryExpanded" :model-value="recoveryCommand" language="shell" label="恢复面板用户命令" readonly height="5rem" />
             <a-button type="text" size="small" aria-label="复制恢复命令" title="复制恢复命令" @click="copyCommand(recoveryCommand)">
               <template #icon>
                 <icon-copy />
@@ -92,6 +92,7 @@ const form = reactive({
   code: '',
 })
 const busy = ref(false)
+const recoveryExpanded = ref(false)
 const error = ref('')
 
 async function copyCommand(command: string) {

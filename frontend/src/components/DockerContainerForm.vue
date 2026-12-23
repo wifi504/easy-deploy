@@ -217,27 +217,35 @@
         </a-collapse-item>
         <a-collapse-item v-if="fullConfig" key="metadata" header="环境变量与标签">
           <a-form-item label="环境变量">
-            <a-textarea v-model="form.env" placeholder="每行一项，例如 TZ=Asia/Shanghai" />
+            <monaco-editor v-if="visible" v-model="form.env" language="shell" label="环境变量" height="10rem" />
+            <template #extra>
+              每行一项，例如 TZ=Asia/Shanghai。
+            </template>
           </a-form-item>
           <a-form-item label="标签">
-            <a-textarea v-model="form.labels" placeholder="每行一项，例如 app=nginx" />
+            <monaco-editor v-if="visible" v-model="form.labels" language="ini" label="标签" height="10rem" />
+            <template #extra>
+              每行一项，例如 app=nginx。
+            </template>
           </a-form-item>
         </a-collapse-item>
       </a-collapse>
     </a-form>
     <template #footer>
-      <div class="flex flex-wrap items-center justify-end gap-2">
-        <label v-if="containerId" class="mr-auto flex items-center gap-2">
-          <a-switch v-model="hotUpdate" :disabled="busy" aria-label="热更新" />
-          热更新
-        </label>
+      <app-modal-footer>
+        <template v-if="containerId" #leading>
+          <label class="flex items-center gap-2">
+            <a-switch v-model="hotUpdate" :disabled="busy" aria-label="热更新" />
+            热更新
+          </label>
+        </template>
         <a-button :disabled="busy" @click="emit('close')">
           取消
         </a-button>
         <a-button type="primary" :status="rebuilding ? 'warning' : undefined" :loading="busy" :disabled="loading || !!loadError || (rebuilding && !!rebuildBlocked)" @click="submit">
           {{ rebuilding ? '重建容器' : containerId ? '保存' : '创建' }}
         </a-button>
-      </div>
+      </app-modal-footer>
     </template>
   </app-modal>
 </template>

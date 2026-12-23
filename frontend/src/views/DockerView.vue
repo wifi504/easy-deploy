@@ -522,15 +522,11 @@
       <a-alert v-if="detailError" type="error">
         {{ detailError }}
       </a-alert>
-      <a-scrollbar v-else-if="detail" outer-class="rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[55dvh] overflow-auto">
-        <pre class="m-0 whitespace-pre-wrap p-3 font-mono text-xs">{{ detail }}</pre>
-      </a-scrollbar>
+      <monaco-editor v-else-if="detailOpen && detail" :model-value="detail" language="json" label="Docker 资源详情" readonly />
     </a-spin>
   </app-modal>
   <app-modal v-model:visible="rawConfigOpen" title="容器配置 JSON" :footer="false" width="min(56rem, 94vw)">
-    <a-scrollbar outer-class="rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[65dvh] overflow-auto">
-      <pre class="m-0 whitespace-pre-wrap p-3 font-mono text-xs [overflow-wrap:anywhere]"><code><span v-for="(part, index) in highlightedConfig" :key="index" :class="part.color">{{ part.text }}</span></code></pre>
-    </a-scrollbar>
+    <monaco-editor v-if="rawConfigOpen" :model-value="detail" language="json" label="容器配置 JSON" readonly height="min(34rem, 65dvh)" />
   </app-modal>
 </template>
 
@@ -803,17 +799,6 @@ interface ContainerConfig {
   Mounts?: { Type: string, Source: string, Destination: string, RW: boolean }[]
 }
 const containerConfig = ref<ContainerConfig>()
-const highlightedConfig = computed(() => detail.value.split(/("(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi).map((text, index, parts) => ({
-  text,
-  color: index % 2 === 0
-    ? ''
-    : text.startsWith('"')
-      ? parts[index + 1]?.trimStart().startsWith(':')
-        ? 'text-[var(--log-info)]'
-        : 'text-[rgb(var(--success-6))]'
-      : 'text-[var(--log-warning)]',
-})))
-
 function containerDate(value?: string) {
   if (!value || value.startsWith('0001-'))
     return '—'

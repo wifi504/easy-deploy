@@ -67,15 +67,8 @@
           <a-form-item :label="isScript ? '脚本名称' : '提示名称'" :required="canEdit">
             <a-input v-model="draft.name" :readonly="!canEdit" :placeholder="isScript ? '例如 50-custom，按文件名排序' : '例如 welcome'" />
           </a-form-item>
-          <a-form-item v-if="canEdit" :label="isScript ? 'Shell 脚本' : '自定义登录提示'">
-            <a-scrollbar outer-class="w-full min-w-0" class="max-h-[40dvh] overflow-auto" disable-horizontal>
-              <a-textarea v-model="draft.text" class="font-mono" :auto-size="{ minRows: 6 }" :disabled="reading" />
-            </a-scrollbar>
-          </a-form-item>
-          <a-form-item v-else :label="isScript ? 'Shell 脚本' : '静态提示'">
-            <a-scrollbar outer-class="w-full min-w-0 rounded-md border border-solid border-divider bg-[var(--log-background)]" class="max-h-[40dvh] overflow-auto" disable-horizontal>
-              <pre class="m-0 whitespace-pre-wrap p-3 font-mono [overflow-wrap:anywhere]" :class="{ 'min-h-36': isScript }"><code v-if="isScript"><span v-for="(part, index) in highlightedScript" :key="index" :class="part.color">{{ part.text }}</span></code><template v-else>{{ draft.text }}</template></pre>
-            </a-scrollbar>
+          <a-form-item :label="isScript ? 'Shell 脚本' : '登录提示'">
+            <monaco-editor v-if="editor" v-model="draft.text" :language="isScript ? 'shell' : 'plaintext'" :label="isScript ? 'Shell 脚本' : '登录提示'" :readonly="!canEdit" :disabled="reading" height="min(26rem, 45dvh)" />
           </a-form-item>
         </a-form>
         <div v-if="isScript" class="pt-3">
@@ -220,39 +213,6 @@ const newScript = ref(true)
 const viewOnly = ref(false)
 const isScript = computed(() => editing.value?.script ?? newScript.value)
 const canEdit = computed(() => !viewOnly.value && (editing.value?.editable ?? true))
-const shellTokens = /\\[^\r\n]|(?<comment>(?<![^\s;&|()<>])#[^\r\n]*)|(?<quoted>'[^']*'|"(?:\\[\s\S]|[^"\\])*")|(?<variable>\$\{[^}\r\n]*\}|\$(?:[A-Z_]\w*|[0-9@*#?$!-]))|(?<assignment>\b[A-Z_]\w*(?=\+?=))|(?<keyword>\b(?:if|then|elif|else|fi|for|in|do|done|case|esac|while|until|function|return|exit|export|local|unset|readonly|printf|echo)\b)|(?<operator>&&|\|\||[|;<>])/gi
-const highlightedScript = computed(() => {
-  if (!isScript.value || canEdit.value)
-    return []
-  const source = draft.text
-  const parts: { text: string, color?: string }[] = []
-  let cursor = 0
-  for (const match of source.matchAll(shellTokens)) {
-    if (match.index > cursor) {
-      parts.push({
-        text: source.slice(cursor, match.index),
-      })
-    }
-    const groups = match.groups!
-    let color: string | undefined
-    if (groups.comment)
-      color = 'text-[var(--log-muted)]'
-    else if (groups.quoted)
-      color = 'text-[var(--code-value)]'
-    else if (groups.variable || groups.assignment)
-      color = 'text-[var(--log-warning)]'
-    else if (groups.keyword || groups.operator)
-      color = 'text-[var(--log-info)]'
-    parts.push({ text: match[0], color })
-    cursor = match.index + match[0].length
-  }
-  if (cursor < source.length) {
-    parts.push({
-      text: source.slice(cursor),
-    })
-  }
-  return parts
-})
 const editorTitle = computed(() => {
   if (!editing.value)
     return isScript.value ? '新增 MOTD 脚本' : '新增静态提示'

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { Agent } from 'node:https'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import tailwindcss from '@tailwindcss/vite'
@@ -9,6 +10,8 @@ import Components from 'unplugin-vue-components/vite'
 import { defineConfig } from 'vite'
 
 const envFile = new URL('./.env.local', import.meta.url)
+const monacoLocale = '\0virtual:monaco-zh-cn'
+const require = createRequire(import.meta.url)
 
 function devProxyOptions() {
   const env = existsSync(envFile)
@@ -61,6 +64,18 @@ export default defineConfig(({ command, isPreview }) => {
       },
     },
     plugins: [
+      {
+        name: 'monaco-zh-cn',
+        resolveId: id => id === 'virtual:monaco-zh-cn'
+          ? monacoLocale
+          : undefined,
+        load(id) {
+          if (id === monacoLocale) {
+            const source = readFileSync(require.resolve('monaco-editor/min/vs/nls.messages.zh-cn.js.js'), 'utf8')
+            return `const define = (_id, initialize) => initialize();\n${source}`
+          }
+        },
+      },
       vue(),
       tailwindcss(),
       Components({

@@ -45,7 +45,7 @@
         </a-select>
       </a-form-item>
       <a-form-item :label="file">
-        <a-textarea v-model="content" class="font-mono" :auto-size="{ minRows: 10, maxRows: 24 }" :disabled="reading" :spellcheck="false" />
+        <monaco-editor v-if="editorOpen" v-model="content" :language="file === '.env' ? 'shell' : 'yaml'" :label="file" :disabled="reading || saving" />
       </a-form-item>
     </a-form>
     <a-alert v-if="formError" type="error">
