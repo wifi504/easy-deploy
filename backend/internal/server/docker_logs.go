@@ -2,9 +2,11 @@ package server
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,6 +16,43 @@ import (
 )
 
 var dockerContainerID = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
+
+func exportDockerLogs(c *gin.Context) {
+	id := c.Param("id")
+	if !dockerContainerID.MatchString(id) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "容器 ID 无效"})
+		return
+	}
+	since, sinceErr := time.Parse(time.RFC3339Nano, c.Query("since"))
+	until, untilErr := time.Parse(time.RFC3339Nano, c.Query("until"))
+	if sinceErr != nil || untilErr != nil || !until.After(since) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择有效的日志日期时间范围"})
+		return
+	}
+	archive, err := os.CreateTemp("", "easy-deploy-container-logs-*.gz")
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法创建临时日志文件"})
+		return
+	}
+	defer os.Remove(archive.Name())
+	defer archive.Close()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
+	defer cancel()
+	writer := gzip.NewWriter(archive)
+	cmd := localDocker(ctx, "container", "logs", "--timestamps", "--since", since.Format(time.RFC3339Nano), "--until", until.Format(time.RFC3339Nano), "--", id)
+	cmd.Stdout, cmd.Stderr = writer, writer
+	runErr := cmd.Run()
+	closeErr := writer.Close()
+	if runErr != nil || closeErr != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "读取或压缩容器日志失败"})
+		return
+	}
+	c.Header("Content-Type", "application/gzip")
+	c.Header("Cache-Control", "no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(c.Writer, c.Request, "container.log.gz", time.Time{}, archive)
+}
 
 func streamDockerLogs(c *gin.Context) {
 	id := c.Param("id")

@@ -46,6 +46,7 @@ func registerDocker(api *gin.RouterGroup, store *auth.Store) {
 		c.JSON(http.StatusOK, gin.H{"installed": true, "running": err == nil, "version": string(bytes.TrimSpace(version))})
 	})
 	group.GET("/containers/:id/logs", streamDockerLogs)
+	group.GET("/containers/:id/logs/export", exportDockerLogs)
 	group.GET("/containers/:id/editable-config", dockerEditableContainerConfig)
 	group.GET("/containers/stats", dockerContainerStats)
 	group.GET("/host-capacity", func(c *gin.Context) {

@@ -41,11 +41,15 @@
           <template #label>
             <span>端口映射</span>
             <a-popover trigger="click" position="bottom">
-              <a-button type="text" size="mini" aria-label="查看端口映射格式" title="查看端口映射格式">
-                <template #icon>
-                  <icon-question-circle />
-                </template>
-              </a-button>
+              <span class="inline-flex">
+                <a-tooltip content="查看端口映射格式">
+                  <a-button type="text" size="mini" aria-label="查看端口映射格式">
+                    <template #icon>
+                      <icon-question-circle />
+                    </template>
+                  </a-button>
+                </a-tooltip>
+              </span>
               <template #content>
                 <div class="max-w-72 text-xs leading-relaxed">
                   <p class="mt-0 mb-2">
@@ -113,11 +117,15 @@
             <template #label>
               <span>卷与目录</span>
               <a-popover trigger="click" position="bottom">
-                <a-button type="text" size="mini" aria-label="查看挂载格式" title="查看挂载格式">
-                  <template #icon>
-                    <icon-question-circle />
-                  </template>
-                </a-button>
+                <span class="inline-flex">
+                  <a-tooltip content="查看挂载格式">
+                    <a-button type="text" size="mini" aria-label="查看挂载格式">
+                      <template #icon>
+                        <icon-question-circle />
+                      </template>
+                    </a-button>
+                  </a-tooltip>
+                </span>
                 <template #content>
                   <div class="max-w-80 text-xs leading-relaxed">
                     <p class="mt-0 mb-2">

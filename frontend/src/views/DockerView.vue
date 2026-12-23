@@ -18,20 +18,24 @@
             </template>
             <span class="inline-flex items-center gap-2 leading-none">
               <span>刷新</span>
-              <span
-                v-if="containerRefresh"
-                class="text-[var(--color-text-2)] tabular-nums"
-                :class="{ invisible: loading }"
-                :title="`${refreshCountdown} 秒后自动刷新`"
-              >{{ refreshCountdown }} 秒</span>
+              <a-tooltip v-if="containerRefresh" :content="`${refreshCountdown} 秒后自动刷新`">
+                <span
+                  class="text-[var(--color-text-2)] tabular-nums"
+                  :class="{ invisible: loading }"
+                >{{ refreshCountdown }} 秒</span>
+              </a-tooltip>
             </span>
           </a-button>
           <a-dropdown trigger="click" position="br">
-            <a-button size="medium" aria-label="设置自动刷新间隔" title="设置自动刷新间隔">
-              <template #icon>
-                <icon-down />
-              </template>
-            </a-button>
+            <span class="inline-flex">
+              <a-tooltip content="设置自动刷新间隔">
+                <a-button class="rounded-l-none!" size="medium" aria-label="设置自动刷新间隔">
+                  <template #icon>
+                    <icon-down />
+                  </template>
+                </a-button>
+              </a-tooltip>
+            </span>
             <template #content>
               <a-doption v-for="option in refreshOptions" :key="option.seconds" @click="containerRefresh = option.seconds">
                 {{ option.label }}
@@ -139,13 +143,15 @@
                     <button type="button" class="min-w-0 cursor-pointer border-none bg-transparent p-0 text-left font-semibold text-[rgb(var(--primary-6))] [overflow-wrap:anywhere]" @click="openContainerDetail(record)">
                       {{ record.Names }}
                     </button>
-                    <a-button v-if="record.Names" type="text" size="mini" class="shrink-0" aria-label="复制容器名称" title="复制容器名称" @click="copyContainerValue(record.Names, '容器名称')">
-                      <template #icon>
-                        <icon-copy />
-                      </template>
-                    </a-button>
+                    <a-tooltip v-if="record.Names" content="复制容器名称">
+                      <a-button type="text" size="mini" class="shrink-0" aria-label="复制容器名称" @click="copyContainerValue(record.Names, '容器名称')">
+                        <template #icon>
+                          <icon-copy />
+                        </template>
+                      </a-button>
+                    </a-tooltip>
                   </div>
-                  <a-tag size="small" :color="record.State === 'running' ? 'green' : record.State === 'restarting' || record.State === 'paused' ? 'orange' : undefined">
+                  <a-tag size="small" class="shrink-0 whitespace-nowrap" :color="record.State === 'running' ? 'green' : record.State === 'restarting' || record.State === 'paused' ? 'orange' : undefined">
                     {{ record.State === 'running' ? '运行中' : record.State === 'paused' ? '已暂停' : record.State === 'exited' ? '已停止' : record.State === 'restarting' ? '重启中' : record.State }}
                   </a-tag>
                 </div>
@@ -159,8 +165,10 @@
                   <dt>端口</dt><dd class="m-0 font-mono text-xs leading-5 whitespace-pre-line [overflow-wrap:anywhere]">
                     {{ containerPortBindings(record.Ports).ports || '—' }}
                   </dd>
-                  <dt title="发布端口在宿主机上绑定的 IP">
-                    绑定 IP
+                  <dt>
+                    <a-tooltip content="发布端口在宿主机上绑定的 IP">
+                      <span>绑定 IP</span>
+                    </a-tooltip>
                   </dt><dd class="m-0 font-mono text-xs leading-5 whitespace-pre-line [overflow-wrap:anywhere]">
                     {{ containerPortBindings(record.Ports).addresses || '—' }}
                   </dd>
@@ -182,18 +190,21 @@
                     <dd class="m-0 min-w-0">
                       <div class="flex min-h-5 min-w-0 items-baseline gap-x-2 text-xs leading-5 tabular-nums">
                         <span class="w-[6ch] shrink-0">{{ metric.percent || '—' }}</span>
-                        <span class="min-w-0 text-[var(--color-text-2)]" :title="metric.usage">{{ metric.usage || '—' }}</span>
+                        <a-tooltip :content="metric.usage" :disabled="!metric.usage">
+                          <span class="min-w-0 text-[var(--color-text-2)]">{{ metric.usage || '—' }}</span>
+                        </a-tooltip>
                         <span class="inline-flex size-3 shrink-0 items-center justify-center self-center">
                           <a-spin v-if="statsLoading && record.State === 'running'" :size="12" :aria-label="`正在读取${metric.label}用量`" />
                         </span>
                       </div>
-                      <a-progress
-                        :percent="progressFraction(metric.percent ?? '')"
-                        :show-text="false"
-                        :stroke-width="4"
-                        :aria-label="`${metric.label}用量 ${metric.percent || '暂无数据'}`"
-                        :title="metric.title"
-                      />
+                      <a-tooltip :content="metric.title" :disabled="!metric.title">
+                        <a-progress
+                          :percent="progressFraction(metric.percent ?? '')"
+                          :show-text="false"
+                          :stroke-width="4"
+                          :aria-label="`${metric.label}用量 ${metric.percent || '暂无数据'}`"
+                        />
+                      </a-tooltip>
                     </dd>
                   </template>
                 </dl>
@@ -335,8 +346,10 @@
               <dt>端口</dt><dd class="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
                 {{ containerPortBindings(target.Ports).ports || '—' }}
               </dd>
-              <dt title="发布端口在宿主机上绑定的 IP">
-                绑定 IP
+              <dt>
+                <a-tooltip content="发布端口在宿主机上绑定的 IP">
+                  <span>绑定 IP</span>
+                </a-tooltip>
               </dt><dd class="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
                 {{ containerPortBindings(target.Ports).addresses || '—' }}
               </dd>
@@ -376,8 +389,10 @@
         <dt>端口</dt><dd class="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
           {{ containerPortBindings(containerDetail.Ports).ports || '—' }}
         </dd>
-        <dt title="发布端口在宿主机上绑定的 IP">
-          绑定 IP
+        <dt>
+          <a-tooltip content="发布端口在宿主机上绑定的 IP">
+            <span>绑定 IP</span>
+          </a-tooltip>
         </dt><dd class="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
           {{ containerPortBindings(containerDetail.Ports).addresses || '—' }}
         </dd>
@@ -424,19 +439,23 @@
             <a-descriptions :column="1" bordered size="small" class="mb-4 [overflow-wrap:anywhere]">
               <a-descriptions-item label="容器 ID">
                 {{ containerConfig.Id || '—' }}
-                <a-button v-if="containerConfig.Id" type="text" size="mini" aria-label="复制容器 ID" title="复制容器 ID" @click="copyContainerValue(containerConfig.Id, '容器 ID')">
-                  <template #icon>
-                    <icon-copy />
-                  </template>
-                </a-button>
+                <a-tooltip v-if="containerConfig.Id" content="复制容器 ID">
+                  <a-button type="text" size="mini" aria-label="复制容器 ID" @click="copyContainerValue(containerConfig.Id, '容器 ID')">
+                    <template #icon>
+                      <icon-copy />
+                    </template>
+                  </a-button>
+                </a-tooltip>
               </a-descriptions-item>
               <a-descriptions-item label="镜像 ID">
                 {{ containerConfig.Image || '—' }}
-                <a-button v-if="containerConfig.Image" type="text" size="mini" aria-label="复制镜像 ID" title="复制镜像 ID" @click="copyContainerValue(containerConfig.Image, '镜像 ID')">
-                  <template #icon>
-                    <icon-copy />
-                  </template>
-                </a-button>
+                <a-tooltip v-if="containerConfig.Image" content="复制镜像 ID">
+                  <a-button type="text" size="mini" aria-label="复制镜像 ID" @click="copyContainerValue(containerConfig.Image, '镜像 ID')">
+                    <template #icon>
+                      <icon-copy />
+                    </template>
+                  </a-button>
+                </a-tooltip>
               </a-descriptions-item>
               <a-descriptions-item label="创建时间">
                 {{ containerDate(containerConfig.Created) }}
@@ -470,22 +489,35 @@
         <a-tab-pane key="logs" title="日志">
           <log-viewer v-if="logContainer && containerDetailTab === 'logs'" :key="logContainer" :follow="liveContainerLogs" class="h-full min-h-0" :entries="logs" label="容器日志" empty-text="暂无日志" @update:follow="followLogs = $event" @reach-start="loadOlderContainerLogs">
             <template #title>
-              <a-range-picker
-                :model-value="logRange"
-                show-time
-                allow-clear
-                size="small"
-                value-format="timestamp"
-                aria-label="日志日期时间范围"
-                class="max-w-full"
-                @change="logRange = Array.isArray($event) ? $event.filter(value => typeof value === 'number') : []"
-              />
+              <div class="flex min-w-0 max-w-full items-center gap-2">
+                <a-range-picker
+                  :model-value="logRange"
+                  :shortcuts="logRangeShortcuts"
+                  shortcuts-position="bottom"
+                  show-time
+                  allow-clear
+                  size="small"
+                  value-format="timestamp"
+                  aria-label="日志日期时间范围"
+                  class="min-w-0"
+                  @change="logRange = Array.isArray($event) ? $event.filter(value => typeof value === 'number') : []"
+                />
+                <a-tooltip v-if="logExportRange" content="导出日志">
+                  <a-button class="shrink-0" size="small" :loading="exportingLogs" aria-label="导出日志" @click="exportContainerLogs">
+                    <template #icon>
+                      <icon-download />
+                    </template>
+                  </a-button>
+                </a-tooltip>
+              </div>
             </template>
             <template #actions>
-              <label class="flex items-center gap-2" :title="logRange.length ? '清除日期时间范围后可恢复实时跟随' : undefined">
-                实时跟随
-                <a-switch :model-value="liveContainerLogs" :disabled="logRange.length > 0" size="small" aria-label="实时跟随容器日志" @change="followLogs = $event === true" />
-              </label>
+              <a-tooltip content="清除日期时间范围后可恢复实时跟随" :disabled="!logRange.length">
+                <label class="flex items-center gap-2">
+                  实时跟随
+                  <a-switch :model-value="liveContainerLogs" :disabled="logRange.length > 0" size="small" aria-label="实时跟随容器日志" @change="followLogs = $event === true" />
+                </label>
+              </a-tooltip>
             </template>
             <template #notice>
               <p v-if="historyLoading" class="my-1 text-xs" role="status">
@@ -533,7 +565,7 @@
 <script setup lang="ts">
 import type { DockerHostCapacity, DockerPage } from '@/utils/docker'
 import { Message } from '@arco-design/web-vue'
-import { IconCheck, IconCopy, IconDelete, IconDown, IconEdit, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
+import { IconCheck, IconCopy, IconDelete, IconDown, IconDownload, IconEdit, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { formatDockerContainerStatus, formatDockerMemory } from '@/utils/docker'
 
@@ -875,6 +907,47 @@ const containerDetailSnapshot = ref<Resource>()
 const containerDetail = computed(() => rows.value.find(row => String(row.ID) === logContainer.value) ?? containerDetailSnapshot.value)
 const followLogs = ref(true)
 const logRange = ref<number[]>([])
+const logRangeShortcuts = [
+  {
+    label: '近 1 小时',
+    value: () => recentLogRange(60 * 60 * 1000),
+  },
+  {
+    label: '今天',
+    value: () => {
+      const end = new Date()
+      const start = new Date(end)
+      start.setHours(0, 0, 0, 0)
+      return [start, end]
+    },
+  },
+  {
+    label: '近 3 天',
+    value: () => recentLogRange(3 * 24 * 60 * 60 * 1000),
+  },
+  {
+    label: '近 1 月',
+    value: () => {
+      const end = new Date()
+      const start = new Date(end)
+      start.setDate(1)
+      start.setMonth(start.getMonth() - 1)
+      const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate()
+      start.setDate(Math.min(end.getDate(), lastDay))
+      return [start, end]
+    },
+  },
+]
+const logExportRange = computed(() => {
+  const [start, end] = logRange.value
+  if (start === undefined || end === undefined || !Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+    return
+  return {
+    since: new Date(start).toISOString(),
+    until: new Date(end).toISOString(),
+  }
+})
+const exportingLogs = ref(false)
 const liveContainerLogs = computed(() => followLogs.value && !logRange.value.length)
 const logError = ref('')
 interface ContainerLog { cursor: string, message: string, timestamp: string }
@@ -883,6 +956,53 @@ const historyLoading = ref(false)
 let historyStream: EventSource | undefined
 let historyExhausted = false
 let logSequence = 0
+
+function recentLogRange(duration: number) {
+  const end = Date.now()
+  return [
+    new Date(end - duration),
+    new Date(end),
+  ]
+}
+
+async function exportContainerLogs() {
+  const id = logContainer.value
+  const range = logExportRange.value
+  if (!id || !range || exportingLogs.value)
+    return
+  const name = String(containerDetail.value?.Names || id)
+  exportingLogs.value = true
+  try {
+    if (typeof DecompressionStream === 'undefined')
+      throw new TypeError('当前浏览器不支持解压日志，请使用支持 gzip 解压的浏览器')
+    const query = new URLSearchParams(range)
+    const response = await fetch(`/api/v1/docker/containers/${encodeURIComponent(id)}/logs/export?${query}`)
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({})) as { error?: string }
+      throw new Error(result.error || '导出容器日志失败')
+    }
+    if (!response.body)
+      throw new Error('日志下载响应为空')
+    const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+    const blob = await new Response(stream, {
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    }).blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${name.replace(/[^\w.-]+/g, '_')}-${range.since.slice(0, 10)}.log`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  }
+  catch (error) {
+    Message.error(error instanceof Error
+      ? error.message
+      : '导出容器日志失败')
+  }
+  finally {
+    exportingLogs.value = false
+  }
+}
 
 function containerLogEntry(event: MessageEvent<string>): ContainerLog {
   const data = JSON.parse(event.data) as Omit<ContainerLog, 'cursor'>
