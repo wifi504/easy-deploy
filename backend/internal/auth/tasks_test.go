@@ -184,6 +184,48 @@ func TestDockerMaintenanceTasksAreExclusive(t *testing.T) {
 	}
 }
 
+func TestArchiveCancellationKeepsProcessOutput(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO users(id, username, password_hash) VALUES (1, 'fixture', 'fixture'), (2, 'other', 'fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.EnqueueTask(ctx, 1, "file-archive", "归档", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := store.ClaimTask(ctx)
+	if err != nil || task == nil || task.ID != id {
+		t.Fatalf("领取任务：%+v，%v", task, err)
+	}
+	if ok, err := store.RequestTaskCancellation(ctx, 2, id); ok || err != nil {
+		t.Fatalf("其他用户不应能中断任务：%t，%v", ok, err)
+	}
+	if ok, err := store.RequestTaskCancellation(ctx, 1, id); !ok || err != nil {
+		t.Fatalf("中断归档：%t，%v", ok, err)
+	}
+	const output = "归档控制台输出\n收到 SIGINT"
+	if err := store.executeTask(ctx, task, func(ctx context.Context, _ BackgroundTask) (string, error) {
+		select {
+		case <-ctx.Done():
+			return output, context.Cause(ctx)
+		case <-time.After(3 * time.Second):
+			t.Error("未收到中断")
+			return "", context.DeadlineExceeded
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := store.TaskForUser(ctx, 1, id)
+	if err != nil || finished == nil || finished.State != "cancelled" || finished.Output != output {
+		t.Fatalf("归档中断结果：%+v，%v", finished, err)
+	}
+}
+
 func TestBackgroundTaskRecoveryAndTrialResolution(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(directory)

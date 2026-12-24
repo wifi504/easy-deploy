@@ -253,7 +253,14 @@ func fileArchiveTaskHandler(base, dataDir string) auth.TaskHandler {
 			err = runner.validateTree(ctx, source, true)
 		}
 		if err == nil {
-			err = renameManagedNoReplace(root, source, final)
+			err = context.Cause(ctx)
+			if err == nil {
+				err = renameManagedNoReplace(root, source, final)
+			}
+		}
+		if err != nil && errors.Is(context.Cause(ctx), auth.ErrTaskCancelled) {
+			runner.report(ctx, "归档任务已中断")
+			return runner.log.String(), auth.ErrTaskCancelled
 		}
 		if err != nil {
 			runner.report(ctx, "归档任务失败：%v", err)

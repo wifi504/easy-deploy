@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -237,6 +238,34 @@ func (o *archiveProgressOutput) flush() bool {
 	return diagnostic
 }
 
+func interruptArchiveTool(infoFile, executable string) error {
+	binary, err := os.Stat(executable)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		var info struct {
+			PID int `json:"child-pid"`
+		}
+		if raw, err := os.ReadFile(infoFile); err == nil && json.Unmarshal(raw, &info) == nil && info.PID > 1 {
+			process, err := os.FindProcess(info.PID)
+			if err != nil {
+				return err
+			}
+			current, err := os.Stat(filepath.Join("/proc", strconv.Itoa(info.PID), "exe"))
+			if err == nil && os.SameFile(binary, current) {
+				err = process.Signal(os.Interrupt)
+				_ = process.Release()
+				return err
+			}
+			_ = process.Release()
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return errors.New("归档进程尚未就绪或已经退出")
+}
+
 func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination io.Writer, args ...string) error {
 	staging, err := os.MkdirTemp(r.dataDir, "archive-tools-")
 	if err != nil {
@@ -253,7 +282,7 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 		}
 	}
 
-	command := []string{"--unshare-all", "--die-with-parent", "--new-session",
+	command := []string{"--unshare-all", "--die-with-parent", "--new-session", "--as-pid-1", "--info-fd", "3",
 		"--cap-drop", "ALL", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
 		"--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/input",
 		"--bind", filepath.Join(r.root.Name(), r.output), "/output",
@@ -268,6 +297,10 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 	}
 	command = append(command, args[1:]...)
 	program := filepath.Join(staging, "bwrap")
+	infoFile := filepath.Join(staging, "process.json")
+	// 在 systemd scope 内打开描述符，让 bwrap 报告实际归档进程的 PID。
+	command = append([]string{"-c", `exec 3>"$1"; shift; exec "$@"`, "easy-deploy-archive", infoFile, program}, command...)
+	program = "/bin/sh"
 	var unit string
 	if r.cpuQuota != 0 {
 		unit = "easy-deploy-archive-" + strings.ToLower(rand.Text()) + ".scope"
@@ -277,6 +310,18 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 	}
 	cmd := exec.CommandContext(ctx, program, command...)
 	cmd.WaitDelay = 5 * time.Second
+	var interruptNotice string
+	cmd.Cancel = func() error {
+		if !errors.Is(context.Cause(ctx), auth.ErrTaskCancelled) {
+			return cmd.Process.Kill()
+		}
+		if err := interruptArchiveTool(infoFile, filepath.Join(staging, "7zz")); err != nil {
+			interruptNotice = fmt.Sprintf("无法发送 Ctrl+C，正在停止归档进程：%v", err)
+			return cmd.Process.Kill()
+		}
+		interruptNotice = "已向 7-Zip 发送 Ctrl+C（SIGINT）"
+		return nil
+	}
 	if r.password != "" {
 		cmd.Stdin = strings.NewReader(r.password + "\n" + r.password + "\n")
 	}
@@ -325,6 +370,9 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 	close(done)
 	<-stopped
 	progress.flush()
+	if interruptNotice != "" {
+		r.report(ctx, "%s", interruptNotice)
+	}
 	if unit != "" && ctx.Err() != nil {
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

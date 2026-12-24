@@ -112,6 +112,16 @@
       </a-alert>
     </template>
     <template #footer>
+      <a-popconfirm
+        v-if="selected?.kind === 'file-archive' && selected.state === 'running'"
+        content="确认发送 Ctrl+C 中断归档？本次生成的临时文件将被清理。"
+        type="warning"
+        @ok="cancelTask"
+      >
+        <a-button status="warning" :loading="acknowledging">
+          中断（Ctrl+C）
+        </a-button>
+      </a-popconfirm>
       <a-button v-if="selected?.state === 'queued' || (selected?.state === 'running' && selected.kind === 'docker-image-pull')" status="warning" :loading="acknowledging" @click="cancelTask">
         取消任务
       </a-button>

@@ -300,7 +300,7 @@ func (s *Store) RequestTaskCancellation(ctx context.Context, userID int64, id st
 			input = CASE WHEN state = 'queued' THEN '' ELSE input END,
 			output = CASE WHEN state = 'queued' THEN '任务已取消' ELSE output END,
 			finished_at = CASE WHEN state = 'queued' THEN ? ELSE finished_at END
-		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind = 'docker-image-pull'))
+		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind IN ('docker-image-pull', 'file-archive')))
 	`, taskTimestamp(), id, userID)
 	if err != nil {
 		return false, err
@@ -319,7 +319,7 @@ func (s *Store) taskCancellationRequested(ctx context.Context, id string) bool {
 }
 
 func (s *Store) updateTaskOutput(ctx context.Context, id, output string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE background_tasks SET output = ? WHERE id = ? AND state = 'running'`, output, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE background_tasks SET output = ? WHERE id = ? AND state IN ('running', 'cancelling')`, output, id)
 	if err == nil {
 		s.notifyTaskChanged(id)
 	}
