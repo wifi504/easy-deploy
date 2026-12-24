@@ -14,6 +14,134 @@
     <a-alert v-if="error" type="error">
       {{ error }}
     </a-alert>
+    <a-card title="挂载列表">
+      <a-alert v-if="mountListError" class="mb-3" type="warning">
+        {{ mountListError }}
+      </a-alert>
+      <a-alert v-if="inventory?.configError" class="mb-3" type="warning">
+        {{ inventory.configError }}
+      </a-alert>
+      <responsive-management-list
+        :page="mountPage.page"
+        :page-size="mountPage.pageSize"
+        :total="mountPage.total"
+        :total-pages="mountPage.totalPages"
+        :has-next="mountPage.hasNext"
+        :loading="mountLoading"
+        :initial-loading="mountInitialLoading"
+        @page-change="loadMountPage"
+        @page-size-change="loadMountPage(1, $event)"
+      >
+        <template #table>
+          <a-table :data="mountPage.items" :loading="mountLoading" :pagination="false" :scroll="{ x: 860 }" :row-key="mountKey">
+            <template #columns>
+              <a-table-column title="挂载点" :width="180">
+                <template #cell="{ record }">
+                  <router-link :to="filesAt(record.path)" class="break-all text-[rgb(var(--link-6))]">{{ record.path }}</router-link>
+                </template>
+              </a-table-column>
+              <a-table-column title="来源" :width="136">
+                <template #cell="{ record }">
+                  <a-tooltip :content="record.source">
+                    <span class="block min-w-0 truncate" tabindex="0">{{ record.source }}</span>
+                  </a-tooltip>
+                </template>
+              </a-table-column>
+              <a-table-column title="文件系统" data-index="type" :width="105" />
+              <a-table-column title="已用 / 总计">
+                <template #cell="{ record }">
+                  <template v-if="record.pending">
+                    —
+                  </template>
+                  <template v-else>
+                    <div class="flex flex-wrap gap-x-1">
+                      <span class="whitespace-nowrap">{{ formatBytes(record.bytes ? record.used : undefined) }} / {{ formatBytes(record.bytes || undefined) }}</span>
+                      <span v-if="record.available != null" class="whitespace-nowrap text-[var(--color-text-2)]">（可用 {{ formatBytes(record.available) }}）</span>
+                    </div>
+                    <a-progress v-if="record.bytes > 0" :percent="usage(record)" size="small" aria-label="已用空间比例">
+                      <template #text>
+                        {{ usagePercent.format(usage(record)) }}
+                      </template>
+                    </a-progress>
+                  </template>
+                </template>
+              </a-table-column>
+              <a-table-column title="状态" :width="125">
+                <template #cell="{ record }">
+                  <div>{{ mountStatus(record) }}</div>
+                  <div v-if="mountBootStatus(record)" class="text-xs text-[var(--color-text-2)]">
+                    {{ mountBootStatus(record) }}
+                  </div>
+                </template>
+              </a-table-column>
+              <a-table-column title="开机自动挂载" :width="132">
+                <template #cell="{ record }">
+                  <a-switch
+                    size="small"
+                    :aria-label="`${record.path} 开机自动挂载`"
+                    :model-value="isAutomaticMount(record)"
+                    :disabled="!canToggleAutomaticMount(record) || !!automaticMountPending"
+                    :loading="automaticMountPending === mountKey(record)"
+                    @change="toggleAutomaticMount(record, $event === true)"
+                  />
+                </template>
+              </a-table-column>
+              <a-table-column title="操作" :width="82">
+                <template #cell="{ record }">
+                  <a-button v-if="record.canUnmount" size="mini" status="warning" @click="openUnmount(record)">
+                    卸载
+                  </a-button>
+                  <span v-else>—</span>
+                </template>
+              </a-table-column>
+            </template>
+          </a-table>
+        </template>
+        <template #cards>
+          <div v-if="mountPage.items.length" class="grid gap-3 @min-[38rem]:grid-cols-2">
+            <a-card v-for="entry in mountPage.items" :key="mountKey(entry)" size="small">
+              <router-link :to="filesAt(entry.path)" class="break-all text-[rgb(var(--link-6))]">{{ entry.path }}</router-link>
+              <a-tooltip :content="entry.source">
+                <span class="mt-1 block truncate text-sm" tabindex="0">{{ entry.source }}</span>
+              </a-tooltip>
+              <div class="mt-1 text-sm text-[var(--color-text-2)]">
+                {{ entry.type }} · {{ mountStatus(entry) }}
+              </div>
+              <template v-if="!entry.pending && entry.bytes > 0">
+                <div class="mt-1 text-sm">
+                  已用 {{ formatBytes(entry.used) }} / {{ formatBytes(entry.bytes) }}<span v-if="entry.available != null" class="text-[var(--color-text-2)]">（可用 {{ formatBytes(entry.available) }}）</span>
+                </div>
+                <a-progress :percent="usage(entry)" size="small" aria-label="已用空间比例">
+                  <template #text>
+                    {{ usagePercent.format(usage(entry)) }}
+                  </template>
+                </a-progress>
+              </template>
+              <div v-if="mountBootStatus(entry)" class="mt-1 text-xs text-[var(--color-text-2)]">
+                {{ mountBootStatus(entry) }}
+              </div>
+              <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <label class="flex items-center gap-2 text-xs">
+                  开机自动挂载
+                  <a-switch
+                    size="small"
+                    :model-value="isAutomaticMount(entry)"
+                    :disabled="!canToggleAutomaticMount(entry) || !!automaticMountPending"
+                    :loading="automaticMountPending === mountKey(entry)"
+                    @change="toggleAutomaticMount(entry, $event === true)"
+                  />
+                </label>
+                <a-button v-if="entry.canUnmount" size="mini" status="warning" @click="openUnmount(entry)">
+                  卸载
+                </a-button>
+              </div>
+            </a-card>
+          </div>
+          <a-empty v-else description="暂无挂载点" />
+        </template>
+      </responsive-management-list>
+    </a-card>
+
     <a-card title="磁盘与分区">
       <a-skeleton v-if="loading && !inventory" animation>
         <a-skeleton-line :rows="4" />
@@ -305,134 +433,6 @@
         </a-alert>
       </template>
     </a-card>
-    <a-card title="挂载列表">
-      <a-alert v-if="mountListError" class="mb-3" type="warning">
-        {{ mountListError }}
-      </a-alert>
-      <a-alert v-if="inventory?.configError" class="mb-3" type="warning">
-        {{ inventory.configError }}
-      </a-alert>
-      <responsive-management-list
-        :page="mountPage.page"
-        :page-size="mountPage.pageSize"
-        :total="mountPage.total"
-        :total-pages="mountPage.totalPages"
-        :has-next="mountPage.hasNext"
-        :loading="mountLoading"
-        :initial-loading="mountInitialLoading"
-        @page-change="loadMountPage"
-        @page-size-change="loadMountPage(1, $event)"
-      >
-        <template #table>
-          <a-table :data="mountPage.items" :loading="mountLoading" :pagination="false" :scroll="{ x: 860 }" :row-key="mountKey">
-            <template #columns>
-              <a-table-column title="挂载点" :width="180">
-                <template #cell="{ record }">
-                  <router-link :to="filesAt(record.path)" class="break-all text-[rgb(var(--link-6))]">{{ record.path }}</router-link>
-                </template>
-              </a-table-column>
-              <a-table-column title="来源" :width="136">
-                <template #cell="{ record }">
-                  <a-tooltip :content="record.source">
-                    <span class="block min-w-0 truncate" tabindex="0">{{ record.source }}</span>
-                  </a-tooltip>
-                </template>
-              </a-table-column>
-              <a-table-column title="文件系统" data-index="type" :width="105" />
-              <a-table-column title="已用 / 总计">
-                <template #cell="{ record }">
-                  <template v-if="record.pending">
-                    —
-                  </template>
-                  <template v-else>
-                    <div class="flex flex-wrap gap-x-1">
-                      <span class="whitespace-nowrap">{{ formatBytes(record.bytes ? record.used : undefined) }} / {{ formatBytes(record.bytes || undefined) }}</span>
-                      <span v-if="record.available != null" class="whitespace-nowrap text-[var(--color-text-2)]">（可用 {{ formatBytes(record.available) }}）</span>
-                    </div>
-                    <a-progress v-if="record.bytes > 0" :percent="usage(record)" size="small" aria-label="已用空间比例">
-                      <template #text>
-                        {{ usagePercent.format(usage(record)) }}
-                      </template>
-                    </a-progress>
-                  </template>
-                </template>
-              </a-table-column>
-              <a-table-column title="状态" :width="125">
-                <template #cell="{ record }">
-                  <div>{{ mountStatus(record) }}</div>
-                  <div v-if="mountBootStatus(record)" class="text-xs text-[var(--color-text-2)]">
-                    {{ mountBootStatus(record) }}
-                  </div>
-                </template>
-              </a-table-column>
-              <a-table-column title="开机自动挂载" :width="132">
-                <template #cell="{ record }">
-                  <a-switch
-                    size="small"
-                    :aria-label="`${record.path} 开机自动挂载`"
-                    :model-value="isAutomaticMount(record)"
-                    :disabled="!canToggleAutomaticMount(record) || !!automaticMountPending"
-                    :loading="automaticMountPending === mountKey(record)"
-                    @change="toggleAutomaticMount(record, $event === true)"
-                  />
-                </template>
-              </a-table-column>
-              <a-table-column title="操作" :width="82">
-                <template #cell="{ record }">
-                  <a-button v-if="record.canUnmount" size="mini" status="warning" @click="openUnmount(record)">
-                    卸载
-                  </a-button>
-                  <span v-else>—</span>
-                </template>
-              </a-table-column>
-            </template>
-          </a-table>
-        </template>
-        <template #cards>
-          <div v-if="mountPage.items.length" class="grid gap-3 @min-[38rem]:grid-cols-2">
-            <a-card v-for="entry in mountPage.items" :key="mountKey(entry)" size="small">
-              <router-link :to="filesAt(entry.path)" class="break-all text-[rgb(var(--link-6))]">{{ entry.path }}</router-link>
-              <a-tooltip :content="entry.source">
-                <span class="mt-1 block truncate text-sm" tabindex="0">{{ entry.source }}</span>
-              </a-tooltip>
-              <div class="mt-1 text-sm text-[var(--color-text-2)]">
-                {{ entry.type }} · {{ mountStatus(entry) }}
-              </div>
-              <template v-if="!entry.pending && entry.bytes > 0">
-                <div class="mt-1 text-sm">
-                  已用 {{ formatBytes(entry.used) }} / {{ formatBytes(entry.bytes) }}<span v-if="entry.available != null" class="text-[var(--color-text-2)]">（可用 {{ formatBytes(entry.available) }}）</span>
-                </div>
-                <a-progress :percent="usage(entry)" size="small" aria-label="已用空间比例">
-                  <template #text>
-                    {{ usagePercent.format(usage(entry)) }}
-                  </template>
-                </a-progress>
-              </template>
-              <div v-if="mountBootStatus(entry)" class="mt-1 text-xs text-[var(--color-text-2)]">
-                {{ mountBootStatus(entry) }}
-              </div>
-              <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <label class="flex items-center gap-2 text-xs">
-                  开机自动挂载
-                  <a-switch
-                    size="small"
-                    :model-value="isAutomaticMount(entry)"
-                    :disabled="!canToggleAutomaticMount(entry) || !!automaticMountPending"
-                    :loading="automaticMountPending === mountKey(entry)"
-                    @change="toggleAutomaticMount(entry, $event === true)"
-                  />
-                </label>
-                <a-button v-if="entry.canUnmount" size="mini" status="warning" @click="openUnmount(entry)">
-                  卸载
-                </a-button>
-              </div>
-            </a-card>
-          </div>
-          <a-empty v-else description="暂无挂载点" />
-        </template>
-      </responsive-management-list>
-    </a-card>
-
     <app-modal v-if="smartDevice" :visible="true" :title="`SMART 信息 · ${smartDevice.path}`" width="min(60rem, 94vw)" @cancel="smartDevice = undefined">
       <a-spin v-if="smartLoading" />
       <a-alert v-else-if="smartError" type="error">
