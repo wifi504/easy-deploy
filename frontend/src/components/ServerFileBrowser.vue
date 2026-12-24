@@ -356,7 +356,7 @@
       @before-ok="submitAction"
     >
       <template v-if="action === 'move'">
-        <server-file-browser v-model:selection="moveSelection" mode="picker" :start-directory="directory" :selectable-kinds="['directory']" :picker-disabled="busy" />
+        <server-file-browser v-model:selection="moveSelection" mode="picker" :start-directory="directory" :selectable-kinds="['directory']" follow-directory :picker-disabled="busy" />
         <p v-if="moveSelection[0]" class="mb-0 break-all">
           目标目录 {{ moveSelection[0] }}
         </p>
@@ -491,6 +491,7 @@ const props = withDefaults(defineProps<{
   selectableKinds?: ('file' | 'directory')[]
   multiple?: boolean
   pickerDisabled?: boolean
+  followDirectory?: boolean
 }>(), {
   mode: 'manager',
   startDirectory: '/',
@@ -979,7 +980,7 @@ watch([directory, pathContent], ([, content]) => {
     pathScrollbar.value?.scrollLeft(content.offsetWidth)
 }, { flush: 'post' })
 
-watch([directory, focusedFile], ([value, focus]) => {
+watch([directory, focusedFile], ([value, focus], _, onCleanup) => {
   linkRequest?.abort()
   if (directoryHistory.value[historyIndex.value] !== value) {
     directoryHistory.value = [
@@ -999,7 +1000,19 @@ watch([directory, focusedFile], ([value, focus]) => {
     hasNext: false,
   }
   locateFocusedFile = !!focus
-  void refresh(1)
+  if (!isPicker.value || !props.followDirectory) {
+    void refresh(1)
+    return
+  }
+  selection.value = []
+  let current = true
+  onCleanup(() => {
+    current = false
+  })
+  void refresh(1).then((loaded) => {
+    if (current && loaded)
+      selection.value = [value]
+  })
 }, { immediate: true })
 
 async function refresh(page?: number, size?: ManagementPageSize) {
@@ -1012,6 +1025,7 @@ async function refresh(page?: number, size?: ManagementPageSize) {
       if (result.value === next)
         fileManagerSection.value?.querySelector('[data-focused-file]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
+    return next
   }
   catch (error) {
     listError.value = message(error)
