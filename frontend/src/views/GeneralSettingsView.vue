@@ -1,5 +1,5 @@
 <template>
-  <section class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
+  <section class="grid min-w-0 gap-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 text-2xl font-semibold">
         通用设置
@@ -239,108 +239,9 @@
         </responsive-management-list>
       </div>
     </a-card>
-    <a-card title="存储与 LVM" class="min-w-0">
-      <a-skeleton v-if="!storage && loading" animation>
-        <a-skeleton-line :rows="4" />
-      </a-skeleton>
-      <div v-if="storage" class="grid gap-3 md:grid-cols-2">
-        <section class="min-w-0 rounded-md border border-solid border-divider p-3">
-          <h3 class="m-0 flex min-h-6 items-center text-sm font-semibold">
-            文件系统
-          </h3>
-          <a-select v-if="storage.mounts.length" v-model="selectedMount" class="mt-2" aria-label="挂载点">
-            <a-option v-for="item in storage.mounts" :key="item.path" :value="item.path">
-              {{ item.path }} · {{ item.type }}
-            </a-option>
-          </a-select>
-          <a-empty v-else description="暂无挂载点" />
-          <dl v-if="mount" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
-            <dt>设备</dt><dd class="m-0 [overflow-wrap:anywhere]">
-              {{ mount.source }}
-            </dd>
-          </dl>
-          <div v-if="mount && mountUsage !== undefined" class="mt-3">
-            <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-sm">
-              <span>文件系统已用</span>
-              <span class="tabular-nums">{{ formatBytes(mount.used) }} / {{ formatBytes(mount.bytes) }}</span>
-            </div>
-            <a-progress
-              :percent="mountUsage"
-              :status="mountUsage >= 0.95 ? 'danger' : (mountUsage >= 0.85 ? 'warning' : 'normal')"
-              :stroke-width="8"
-              aria-label="文件系统使用率"
-            >
-              <template #text>
-                {{ (mountUsage * 100).toFixed(1) }}%
-              </template>
-            </a-progress>
-          </div>
-          <p v-else-if="mount" class="text-sm text-[var(--color-text-2)]">
-            容量未知
-          </p>
-        </section>
-        <section class="min-w-0 rounded-md border border-solid border-divider p-3">
-          <h3 class="m-0 flex min-h-6 items-center text-sm font-semibold">
-            LVM 逻辑卷
-          </h3>
-          <a-select v-if="storage.volumes.length" v-model="selectedVolume" class="mt-2" aria-label="目标逻辑卷">
-            <a-option v-for="item in storage.volumes" :key="item.id" :value="item.id">
-              {{ item.group }}/{{ item.name }}
-            </a-option>
-          </a-select>
-          <a-empty v-else description="暂无可读取的逻辑卷" />
-          <template v-if="volume">
-            <dl class="m-0 mt-2 mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
-              <dt>挂载点</dt><dd class="m-0 [overflow-wrap:anywhere]">
-                {{ volume.mount || '—' }}
-              </dd>
-              <dt>卷容量</dt><dd class="m-0">
-                {{ formatBytes(volume.bytes) }}
-              </dd>
-              <template v-if="groupUsage === undefined">
-                <dt>卷组空闲</dt><dd class="m-0">
-                  {{ formatBytes(volume.free) }}
-                </dd>
-              </template>
-            </dl>
-            <div v-if="groupUsage !== undefined && volume.groupBytes" class="mb-3">
-              <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-sm">
-                <span>卷组已分配</span>
-                <span class="tabular-nums">空闲 {{ formatBytes(volume.free) }} / 总计 {{ formatBytes(volume.groupBytes) }}</span>
-              </div>
-              <a-progress :percent="groupUsage" status="normal" :stroke-width="8" aria-label="卷组分配率">
-                <template #text>
-                  {{ (groupUsage * 100).toFixed(1) }}%
-                </template>
-              </a-progress>
-            </div>
-            <div v-if="volume.canGrow" class="flex flex-wrap gap-2">
-              <a-button type="secondary" size="mini" status="warning" :disabled="volume.free === 0" @click="open('storage-grow')">
-                <template #icon>
-                  <icon-expand />
-                </template>
-                手动扩容
-              </a-button>
-              <a-button type="secondary" size="mini" @click="open('storage-filesystem')">
-                <template #icon>
-                  <icon-expand />
-                </template>
-                继续扩展文件系统
-              </a-button>
-            </div>
-            <p v-else class="text-[var(--color-text-2)]">
-              {{ volume.reason }}
-            </p>
-          </template>
-          <p v-if="storage.error" class="text-[var(--color-text-2)]">
-            {{ storage.error }}
-          </p>
-        </section>
-      </div>
-    </a-card>
     <motd-management-card :refresh-key="motdRefresh" />
 
-    <app-modal v-model:visible="dialogOpen" :title="labels[operation]" :ok-text="isGrowth && !preview ? '预检' : '确认'" :mask-closable="false" :on-before-ok="apply" @cancel="form.proxyPassword = ''">
+    <app-modal v-model:visible="dialogOpen" :title="labels[operation]" :mask-closable="false" :on-before-ok="apply" @cancel="form.proxyPassword = ''">
       <a-form :model="form" layout="vertical">
         <a-form-item v-if="operation === 'time-zone'" label="时区">
           <a-select v-model="form.value" allow-search>
@@ -425,15 +326,6 @@
         <p v-else-if="operation === 'package-clean'">
           确认清理已下载的软件包缓存？
         </p>
-        <template v-else-if="isGrowth">
-          <p>目标 {{ volume?.group }}/{{ volume?.name }}，挂载点 {{ volume?.mount }}。</p>
-          <a-form-item v-if="operation === 'storage-grow'" label="增加容量（MiB）">
-            <a-input-number v-model="form.addMiB" :min="1" :precision="0" :disabled="Boolean(preview)" />
-          </a-form-item>
-          <p v-if="preview">
-            当前文件系统 {{ formatBytes(preview.currentFS) }}，扩容目标 {{ formatBytes(preview.target) }}，卷组剩余 {{ formatBytes(preview.remaining) }}。扩容会写入磁盘，无法自动回退。
-          </p>
-        </template>
       </a-form>
       <a-alert v-if="dialogError" type="error">
         {{ dialogError }}
@@ -443,39 +335,22 @@
 </template>
 
 <script setup lang="ts">
-import type { ClockSettings, GrowthPreview, HostSettings, Operation, PackageSettings, Repository, StorageSettings } from '@/utils/hostSettings'
+import type { ClockSettings, HostSettings, Operation, PackageSettings, Repository } from '@/utils/hostSettings'
 import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
 import { Message } from '@arco-design/web-vue'
-import { IconClockCircle, IconDelete, IconEdit, IconExpand, IconPlus, IconRefresh, IconSettings } from '@arco-design/web-vue/es/icon'
+import { IconClockCircle, IconDelete, IconEdit, IconPlus, IconRefresh, IconSettings } from '@arco-design/web-vue/es/icon'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { AuthResponseError } from '@/utils/auth'
-import { hostSettings, labels, SettingsError } from '@/utils/hostSettings'
+import { hostSettings, labels } from '@/utils/hostSettings'
 import { useManagementPage } from '@/utils/managementPage'
 
 const emit = defineEmits<{ sessionChanged: [] }>()
 const host = shallowRef<HostSettings>()
 const clock = shallowRef<ClockSettings>()
 const pkg = shallowRef<PackageSettings>()
-const storage = shallowRef<StorageSettings>()
 const { result: repoResult, pageSize, loading: repoLoading, initialLoading: repoInitialLoading, loadPage } = useManagementPage<Repository, ManagementPage<Repository> & { settings: PackageSettings }>(hostSettings.packages)
 const loading = ref(false)
 const error = ref('')
-const selectedVolume = ref('')
-const selectedMount = ref('')
-const volume = computed(() => storage.value?.volumes.find(item => item.id === selectedVolume.value))
-const mount = computed(() => storage.value?.mounts.find(item => item.path === selectedMount.value))
-const mountUsage = computed(() => {
-  const item = mount.value
-  if (item && item.bytes > 0)
-    return Math.min(1, item.used / item.bytes)
-  return undefined
-})
-const groupUsage = computed(() => {
-  const item = volume.value
-  if (item?.groupBytes && item.free <= item.groupBytes)
-    return 1 - item.free / item.groupBytes
-  return undefined
-})
 let requestID = 0
 const motdRefresh = ref(0)
 
@@ -540,10 +415,7 @@ const form = reactive({
   id: '',
   enabled: false,
   noProxy: '',
-  addMiB: 1024,
 })
-const preview = shallowRef<GrowthPreview>()
-const isGrowth = computed(() => operation.value === 'storage-grow' || operation.value === 'storage-filesystem')
 const clockDifference = computed(() => {
   const target = Date.parse(`${form.value}Z`)
   const current = Date.parse(`${serverTime.value.replace(' ', 'T')}Z`)
@@ -561,14 +433,6 @@ function message(cause: unknown) {
   return cause instanceof AuthResponseError
     ? cause.message
     : '请求失败，请重试。'
-}
-
-function formatBytes(bytes: number) {
-  if (!bytes)
-    return '0 B'
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
-  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-  return `${(bytes / 1024 ** index).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${units[index]}`
 }
 
 async function loadPackages(page = repoResult.value.page, size?: ManagementPageSize) {
@@ -597,15 +461,6 @@ async function refresh() {
         updateClock(result)
       }
     }),
-    hostSettings.storage().then((result) => {
-      if (id === requestID) {
-        storage.value = result
-        if (!volume.value)
-          selectedVolume.value = result.volumes[0]?.id ?? ''
-        if (!mount.value)
-          selectedMount.value = result.mounts[0]?.path ?? ''
-      }
-    }),
     loadPackages(),
   ]).then((results) => {
     if (id !== requestID)
@@ -630,9 +485,7 @@ function open(next: Operation, value = '', enabled = false, noProxy = '') {
     sourceKeyring: '',
     enabled,
     noProxy,
-    addMiB: 1024,
   })
-  preview.value = undefined
   dialogError.value = ''
   dialogOpen.value = true
 }
@@ -661,15 +514,7 @@ function confirmUpdates() {
 async function apply() {
   dialogError.value = ''
   const current = operation.value
-  const isFilesystem = current === 'storage-filesystem'
   try {
-    if (isGrowth.value && !preview.value) {
-      if (!volume.value)
-        return false
-      preview.value = await hostSettings.preview(volume.value.id, isFilesystem ? 0 : form.addMiB, isFilesystem)
-      return false
-    }
-    const plan = preview.value
     const value = form.value.trim()
     const result = await hostSettings.apply({
       operation: current,
@@ -697,15 +542,6 @@ async function apply() {
       servers: current === 'time-servers' || current === 'host-dns'
         ? value.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean)
         : undefined,
-      grow: plan
-        ? {
-            id: plan.volume.id,
-            addMiB: form.addMiB,
-            expectedBytes: plan.volume.bytes,
-            expectedMount: plan.volume.mount,
-            expectedTarget: plan.target,
-          }
-        : undefined,
     })
     form.proxyPassword = ''
     Message.success(result.message || `${labels[current]}已完成`)
@@ -716,11 +552,6 @@ async function apply() {
   }
   catch (cause) {
     dialogError.value = message(cause)
-    if (cause instanceof SettingsError && cause.partial) {
-      await refresh()
-      preview.value = undefined
-      operation.value = 'storage-filesystem'
-    }
     return false
   }
 }

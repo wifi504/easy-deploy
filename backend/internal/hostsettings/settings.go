@@ -17,18 +17,30 @@ type Settings struct {
 }
 
 func New() *Settings {
+	return NewWithSMART(nil)
+}
+
+func NewWithSMART(smartctl []byte) *Settings {
 	return &Settings{run: func(ctx context.Context, name string, args ...string) (string, error) {
-		for _, dir := range []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"} {
-			path := filepath.Join(dir, name)
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
-				cmd := exec.CommandContext(ctx, path, args...)
-				cmd.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
-				raw, err := cmd.Output()
-				return string(raw), err
-			}
+		if name == "smartctl" {
+			return runBundledSMART(ctx, smartctl, args...)
 		}
-		return "", errors.New("主机没有安装所需工具")
+		return runHostCommand(ctx, "", name, args...)
 	}}
+}
+
+func runHostCommand(ctx context.Context, input, name string, args ...string) (string, error) {
+	for _, dir := range []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"} {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+			cmd := exec.CommandContext(ctx, path, args...)
+			cmd.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
+			cmd.Stdin = strings.NewReader(input)
+			raw, err := cmd.Output()
+			return string(raw), err
+		}
+	}
+	return "", fmt.Errorf("主机没有安装所需工具 %s", name)
 }
 
 type Action struct {
@@ -41,7 +53,6 @@ type Action struct {
 	ID            string    `json:"id"`
 	Enabled       bool      `json:"enabled"`
 	Servers       []string  `json:"servers"`
-	Grow          Growth    `json:"grow"`
 }
 
 type Outcome struct {
@@ -56,7 +67,6 @@ var Labels = map[string]string{
 	"package-source-add": "新增第三方软件源", "package-source-delete": "删除第三方软件源",
 	"package-mirror": "切换软件源", "package-proxy": "修改包管理代理", "package-refresh": "刷新软件索引",
 	"package-clean": "清理下载缓存", "package-updates": "修改自动安全更新",
-	"storage-grow": "扩展逻辑卷和文件系统", "storage-filesystem": "继续扩展文件系统",
 }
 
 func (s *Settings) Apply(ctx context.Context, a Action) (Outcome, error) {
@@ -71,8 +81,6 @@ func (s *Settings) Apply(ctx context.Context, a Action) (Outcome, error) {
 		return Outcome{}, s.applyTime(ctx, a)
 	case strings.HasPrefix(a.Operation, "package-"):
 		return Outcome{}, s.applyPackage(ctx, a)
-	case a.Operation == "storage-grow" || a.Operation == "storage-filesystem":
-		return s.grow(ctx, a.Grow, a.Operation == "storage-filesystem")
 	default:
 		return Outcome{}, errors.New("未知的通用设置操作")
 	}

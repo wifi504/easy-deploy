@@ -36,6 +36,11 @@ export const routes: RouteRecordRaw[] = [
     name: 'files',
     component: () => import('@/views/FileManagerView.vue'),
   },
+  {
+    path: '/disks',
+    name: 'disks',
+    component: () => import('@/views/DiskManagementView.vue'),
+  },
   ...dockerPages.map(({ key, label }) => ({
     path: `/docker/${key}`,
     name: `docker-${key}`,

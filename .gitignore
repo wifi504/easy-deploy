@@ -38,3 +38,4 @@ coverage.out
 .vscode/
 .DS_Store
 Thumbs.db
+/backend/internal/server/archive-tools/smartctl

@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,7 +15,8 @@ import (
 )
 
 func registerHostSettings(api *gin.RouterGroup, store *auth.Store) {
-	settings := hostsettings.New()
+	smartctl, _ := bundledArchiveTools.ReadFile("archive-tools/smartctl")
+	settings := hostsettings.NewWithSMART(smartctl)
 	group := api.Group("/host-settings", requirePanelUser(store))
 	group.GET("/host", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
@@ -49,16 +50,95 @@ func registerHostSettings(api *gin.RouterGroup, store *auth.Store) {
 		defer cancel()
 		c.JSON(http.StatusOK, settings.Storage(ctx))
 	})
-	group.GET("/storage/preview", func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	group.GET("/disks", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 		defer cancel()
-		add, _ := strconv.ParseUint(c.Query("addMiB"), 10, 64)
-		p, err := settings.Preview(ctx, hostsettings.Growth{ID: c.Query("id"), AddMiB: add}, c.Query("filesystem") == "true")
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, settings.Disks(ctx))
+	})
+	group.GET("/disks/smart", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+		defer cancel()
+		result, err := settings.SMART(ctx, c.Query("device"), c.Query("identity"))
 		if err != nil {
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, p)
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, result)
+	})
+	group.POST("/disks/actions/:phase", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+		var request hostsettings.DiskAction
+		if c.ContentType() != "application/json" || c.ShouldBindJSON(&request) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的磁盘操作"})
+			return
+		}
+		switch c.Param("phase") {
+		case "preview":
+			ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
+			defer cancel()
+			plan, err := settings.PlanDiskAction(ctx, request)
+			if err != nil {
+				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+				return
+			}
+			c.JSON(http.StatusOK, plan)
+		case "apply":
+			if request.Token == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "请先预检磁盘操作"})
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 2*time.Hour)
+			defer cancel()
+			result, err := settings.ApplyDiskAction(ctx, request)
+			if err != nil {
+				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "partial": result.Partial})
+				return
+			}
+			c.Status(http.StatusNoContent)
+		default:
+			c.Status(http.StatusNotFound)
+		}
+	})
+	group.GET("/disks/mounts", func(c *gin.Context) {
+		page, size, offset, ok := managementPage(c)
+		if !ok {
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		mounts, err := settings.DiskMounts(ctx)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			return
+		}
+		sort.SliceStable(mounts, func(i, j int) bool {
+			if mounts[i].Path == mounts[j].Path {
+				return mounts[i].Source < mounts[j].Source
+			}
+			return mounts[i].Path < mounts[j].Path
+		})
+		total := len(mounts)
+		offset = min(offset, total)
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, managementPageResult(page, size, total, mounts[offset:min(offset+size+1, total)]))
+	})
+	group.POST("/disks/mount", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+		var change hostsettings.MountChange
+		if c.ContentType() != "application/json" || c.ShouldBindJSON(&change) != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的挂载请求"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 30*time.Second)
+		defer cancel()
+		result, err := settings.ChangeMount(ctx, change)
+		if err != nil {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error(), "partial": result.Partial})
+			return
+		}
+		c.Status(http.StatusNoContent)
 	})
 	group.GET("/motd", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
@@ -145,7 +225,6 @@ func registerHostSettings(api *gin.RouterGroup, store *auth.Store) {
 
 var auditSettingValue = regexp.MustCompile(`^[A-Za-z0-9_./:+ -]{1,128}$`)
 var auditSettingsID = regexp.MustCompile(`^[a-f0-9]{64}$`)
-var auditVolumeID = regexp.MustCompile(`^[A-Za-z0-9]{6}(?:-[A-Za-z0-9]{4}){5}-[A-Za-z0-9]{6}$`)
 
 func hostAuditText(a hostsettings.Action, label string) (target, detail string) {
 	detail = label
@@ -185,14 +264,6 @@ func hostAuditText(a hostsettings.Action, label string) (target, detail string) 
 			} else {
 				detail += "：关闭"
 			}
-		}
-	case strings.HasPrefix(a.Operation, "storage-"):
-		target = "逻辑卷"
-		if auditVolumeID.MatchString(a.Grow.ID) {
-			target += " " + a.Grow.ID
-		}
-		if a.Operation == "storage-grow" {
-			detail += "：增加 " + strconv.FormatUint(a.Grow.AddMiB, 10) + " MiB"
 		}
 	case a.Operation == "package-source-add":
 		if auditSettingValue.MatchString(a.Source.Name) {

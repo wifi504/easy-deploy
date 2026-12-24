@@ -50,11 +50,17 @@ export interface PackageSettings {
 }
 
 export interface Mount {
-  path: string
-  source: string
-  type: string
-  bytes: number
-  used: number
+  'path': string
+  'source': string
+  'type': string
+  'bytes': number
+  'used': number
+  'available'?: number
+  'maj:min': string
+  'options': string
+  'canUnmount': boolean
+  'pending'?: boolean
+  'canCancelAutomatic'?: boolean
 }
 
 export interface Volume {
@@ -62,11 +68,13 @@ export interface Volume {
   name: string
   group: string
   path: string
+  device: string
   mount: string
   type: string
   bytes: number
   free: number
   groupBytes?: number
+  layout?: string
   canGrow: boolean
   reason?: string
 }
@@ -74,22 +82,83 @@ export interface Volume {
 export interface StorageSettings {
   mounts: Mount[]
   volumes: Volume[]
+  mountError?: string
   error?: string
 }
 
-export interface Growth {
-  id: string
-  addMiB: number
-  expectedBytes?: number
-  expectedMount?: string
-  expectedTarget?: number
+export interface BlockDevice {
+  'name': string
+  'path': string
+  'type': string
+  'maj:min': string
+  'size': number
+  'start': number | null
+  'fstype': string | null
+  'uuid': string | null
+  'ro': boolean
+  'model'?: string
+  'serial'?: string
+  'tran'?: string
+  'rota'?: boolean
+  'pttype'?: string
+  'label'?: string
+  'partuuid'?: string
+  'children'?: BlockDevice[]
 }
 
-export interface GrowthPreview {
-  volume: Volume
-  currentFS: number
-  target: number
-  remaining: number
+export interface DiskInventory extends StorageSettings {
+  devices: BlockDevice[] | null
+  physicalVolumes: Record<string, string[]>
+  physicalUsage?: Record<string, { bytes: number, free: number }>
+  groups: Record<string, { bytes: number, free: number, extent?: number, raid?: Record<string, { limit: number, unit: number }> }>
+  automatic: Record<string, boolean>
+  automaticTargets?: Record<string, string[]>
+  diskError?: string
+  configError?: string
+}
+
+export interface MountChange {
+  enableAutomatic?: boolean
+  readOnly?: boolean
+  cancelAutomatic?: boolean
+  target: string
+  device: string
+  identity: string
+  automatic: boolean
+  unmount: boolean
+}
+
+export interface DiskAction {
+  operation: string
+  device: string
+  identity: string
+  group: string
+  name: string
+  sizeMiB: number
+  layout?: string
+  useAllFree?: boolean
+  startBytes: number
+  filesystem: string
+}
+
+export interface DiskPlan {
+  token: string
+  target: string
+  before: number
+  after: number
+  destructive: boolean
+  members?: string[]
+}
+
+export interface DiskSmart {
+  passed?: boolean
+  temperature?: number
+  powerOnHours?: number
+  powerCycles?: number
+  wear?: number
+  mediaErrors?: number
+  diagnostic?: string
+  output?: string[]
 }
 
 export interface MOTDEntry {
@@ -137,8 +206,6 @@ export const labels = {
   'package-refresh': '刷新软件索引',
   'package-clean': '清理下载缓存',
   'package-updates': '修改自动安全更新',
-  'storage-grow': '手动扩容',
-  'storage-filesystem': '继续扩展文件系统',
 } as const
 
 export type Operation = keyof typeof labels
@@ -173,12 +240,23 @@ export const hostSettings = {
     pageSize: String(size),
   })}`),
   storage: () => request<StorageSettings>('/storage'),
-  preview: (id: string, addMiB: number, filesystem: boolean) => request<GrowthPreview>(`/storage/preview?${new URLSearchParams({
-    id,
-    addMiB: String(addMiB),
-    filesystem: String(filesystem),
+  disks: () => request<DiskInventory>('/disks'),
+  smart: (device: string, identity: string, signal: AbortSignal) => request<DiskSmart>(`/disks/smart?${new URLSearchParams({ device, identity })}`, { signal }),
+  diskAction: (phase: 'preview' | 'apply', action: DiskAction & { token?: string }) => request<DiskPlan | null>(`/disks/actions/${phase}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(action),
+  }),
+  mounts: (page: number, size: number) => request<ManagementPage<Mount>>(`/disks/mounts?${new URLSearchParams({
+    page: String(page),
+    pageSize: String(size),
   })}`),
-  apply: (input: { operation: Operation, value?: string, id?: string, name?: string, enabled?: boolean, servers?: string[], grow?: Growth, proxyUsername?: string, proxyPassword?: string, source?: { name: string, suite: string, components: string, keyring: string } }) =>
+  changeMount: (change: MountChange) => request<void>('/disks/mount', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  }),
+  apply: (input: { operation: Operation, value?: string, id?: string, name?: string, enabled?: boolean, servers?: string[], proxyUsername?: string, proxyPassword?: string, source?: { name: string, suite: string, components: string, keyring: string } }) =>
     request<{ message?: string }>('/actions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

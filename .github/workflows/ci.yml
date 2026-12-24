@@ -46,7 +46,10 @@ jobs:
       - name: 构建后端
         env:
           CGO_ENABLED: '0'
-        run: go build -mod=readonly -trimpath -o "$RUNNER_TEMP/easy-deploy" ./cmd/easy-deploy
+        run: |
+          bash ../.github/scripts/prepare-smartctl.sh amd64
+          internal/server/archive-tools/smartctl --version
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/easy-deploy" ./cmd/easy-deploy
 
   frontend:
     runs-on: ubuntu-latest

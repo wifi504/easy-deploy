@@ -1,7 +1,17 @@
-# 归档工具嵌入目录
+# 内置 Linux 工具目录
 
-发布构建为各 Linux 架构生成此目录中的 `7zz` 和 `bwrap`，并嵌入 Go 可执行文件。
-构建素材和对应版本见 `.github/scripts/prepare-archive-tools.sh`。
+发布构建为 Linux amd64 和 arm64 分别准备 `7zz`、`bwrap` 和 `smartctl`，并嵌入对应架构的 Go 可执行文件。
+归档工具由 `.github/scripts/prepare-archive-tools.sh` 准备，SMART 工具由 `.github/scripts/prepare-smartctl.sh` 静态构建。
+
+使用 `.vscode/build-backend.ps1` 本地打包时，把以下 Linux amd64 静态可执行文件放在此目录。目录内的文件名均不带扩展名。
+
+| 工具 | 原始文件 | 放入此目录时的文件名 |
+| --- | --- | --- |
+| 7-Zip | Linux x64 发布包中的 `7zzs` | `7zz` |
+| Bubblewrap | Alpine x86_64 包中的 `usr/bin/bwrap.static` | `bwrap` |
+| smartmontools | 静态构建生成的 `smartctl` | `smartctl` |
+
+- smartctl 来自 smartmontools 7.5，采用 GPL-2.0-or-later 授权。对应源代码见 [smartmontools 7.5](https://sourceforge.net/projects/smartmontools/files/smartmontools/7.5/smartmontools-7.5.tar.gz/download)。
 
 - 7-Zip 26.06 使用 LGPL、BSD 3-Clause 和 unRAR 授权条款。原始发布包包含授权说明。源代码见 [7-Zip 26.06](https://github.com/ip7z/7zip/releases/tag/26.06)。
 - Bubblewrap 0.12.0 使用 LGPL-2.1-or-later。源代码见 [Bubblewrap 0.12.0](https://github.com/containers/bubblewrap/tree/v0.12.0)，发行版构建文件见 [Alpine aports](https://gitlab.alpinelinux.org/alpine/aports/-/tree/784937040b06d3b1980de4b9929a5f6fc3ff338e/main/bubblewrap)。

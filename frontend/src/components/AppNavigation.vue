@@ -61,6 +61,7 @@ const serverItems = [
   { name: 'firewall', label: '防火墙管理', icon: IconSafe },
   { name: 'system-services', label: '系统服务管理', icon: IconSettings },
   { name: 'files', label: '文件管理', icon: IconFile },
+  { name: 'disks', label: '磁盘管理', icon: IconStorage },
 ]
 const dockerIcons = {
   containers: IconApps,

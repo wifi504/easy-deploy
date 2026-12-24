@@ -3,7 +3,6 @@ package hostsettings
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -43,57 +42,6 @@ func TestMirrorRefreshFailureRestoresDeb822(t *testing.T) {
 	raw, err := os.ReadFile(path)
 	if err != nil || string(raw) != original {
 		t.Fatalf("failed to restore original file: %q, %v", raw, err)
-	}
-}
-
-func TestGrowthPrecheckAndPartialRecovery(t *testing.T) {
-	const initial = 16 * mib
-	const extra = 4 * mib
-	size, blocks := uint64(initial), uint64(initial/4096)
-	filesystemFails := true
-	extensions := 0
-	s := Settings{run: func(_ context.Context, name string, args ...string) (string, error) {
-		switch name {
-		case "findmnt":
-			return `{"filesystems":[{"target":"/data","source":"/dev/mapper/vg-data","fstype":"ext4","size":"16777216","used":"0","maj:min":"253:2","options":"rw,relatime"}]}`, nil
-		case "lvs":
-			return fmt.Sprintf(`{"report":[{"lv":[{"lv_uuid":"volume","lv_path":"/dev/vg/data","lv_size":"%d","vg_free":"16777216","vg_extent_size":"4194304","lv_kernel_major":"253","lv_kernel_minor":"2","lv_attr":"-wi-ao----","segtype":"linear"}]}]}`, size), nil
-		case "dumpe2fs":
-			return fmt.Sprintf("Block count: %d\nBlock size: 4096\n", blocks), nil
-		case "lvextend":
-			extensions++
-			size += extra
-			return "", nil
-		case "resize2fs":
-			if filesystemFails {
-				return "", errors.New("failed")
-			}
-			blocks = size / 4096
-			return "", nil
-		default:
-			t.Fatalf("unexpected command %s %v", name, args)
-			return "", nil
-		}
-	}}
-	req := Growth{ID: "volume", AddMiB: 1}
-	plan, err := s.Preview(t.Context(), req, false)
-	if err != nil || plan.Target != initial+extra || plan.Remaining != initial-extra {
-		t.Fatalf("unexpected preview %+v, %v", plan, err)
-	}
-	req.ExpectedBytes, req.ExpectedMount, req.ExpectedTarget = initial, "/wrong", plan.Target
-	if _, err = s.grow(t.Context(), req, false); err == nil || extensions != 0 {
-		t.Fatal("stale mount passed verification")
-	}
-	req.ExpectedMount = "/data"
-	out, err := s.grow(t.Context(), req, false)
-	if err == nil || !out.Partial || extensions != 1 {
-		t.Fatalf("result=%+v, extensions=%d, err=%v", out, extensions, err)
-	}
-	filesystemFails = false
-	req.ExpectedBytes = size
-	out, err = s.grow(t.Context(), req, true)
-	if err != nil || out.Partial || extensions != 1 || blocks != size/4096 {
-		t.Fatalf("retry=%+v, extensions=%d, err=%v", out, extensions, err)
 	}
 }
 

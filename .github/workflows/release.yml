@@ -54,6 +54,10 @@ jobs:
           test -f frontend/dist/index.html
           mkdir -p backend/internal/webembed/dist
           cp -a frontend/dist/. backend/internal/webembed/dist/
+      - name: 安装静态 SMART 工具构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-aarch64-linux-gnu binutils-aarch64-linux-gnu
       - name: 构建 Linux 制品
         working-directory: backend
         env:
@@ -68,6 +72,7 @@ jobs:
           mkdir -p dist
           for arch in amd64 arm64; do
             bash ../.github/scripts/prepare-archive-tools.sh "$arch"
+            bash ../.github/scripts/prepare-smartctl.sh "$arch"
             GOARCH="$arch" go build -mod=readonly -trimpath -o "dist/easy-deploy_linux_$arch" ./cmd/easy-deploy
           done
       - name: 校验并核对制品版本
@@ -119,6 +124,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '\n[内置归档组件的授权与源代码](%s/%s/blob/%s/backend/internal/server/archive-tools/.gitkeep)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" >> "$RUNNER_TEMP/release-notes.md"
+          printf '\n内置 smartctl 7.5（GPL-2.0-or-later）：[对应源代码](https://sourceforge.net/projects/smartmontools/files/smartmontools/7.5/smartmontools-7.5.tar.gz/download) · [构建脚本](%s/%s/blob/%s/.github/scripts/prepare-smartctl.sh)\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" >> "$RUNNER_TEMP/release-notes.md"
           if gh release view "$RELEASE_TAG" --json tagName >/dev/null 2>&1; then
             exit 0
