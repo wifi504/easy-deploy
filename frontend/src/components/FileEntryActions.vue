@@ -1,6 +1,6 @@
 <template>
   <div class="inline-flex items-center gap-1.5 whitespace-nowrap">
-    <a-button type="secondary" size="mini" :disabled="kind !== 'file'" @click="download">
+    <a-button type="secondary" size="mini" :disabled="kind !== 'file'" @click="emit('download')">
       <template #icon>
         <icon-download />
       </template>
@@ -59,14 +59,9 @@ import { IconDownload, IconFile, IconMore } from '@arco-design/web-vue/es/icon'
 import { computed } from 'vue'
 import { archiveFormat } from '@/utils/fileArchives'
 
-const props = defineProps<{ name: string, kind: string, downloadUrl: string, canPaste: boolean, stagingDisabled: boolean }>()
-const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [], archive: [action: 'compress' | 'extract'] }>()
+const props = defineProps<{ name: string, kind: string, canPaste: boolean, stagingDisabled: boolean }>()
+const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], download: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [], archive: [action: 'compress' | 'extract'] }>()
 const canManage = computed(() => props.kind === 'file' || props.kind === 'directory')
-
-function download() {
-  if (props.kind === 'file')
-    window.location.assign(props.downloadUrl)
-}
 
 function select(value: unknown) {
   if (value === 'copyPath')

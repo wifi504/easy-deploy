@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strconv"
+	"time"
 )
 
 func applyManagedPermissions(_ context.Context, _ *os.Root, _, _, _ string, _ uint32, _ bool) error {
@@ -40,3 +42,13 @@ func prepareManagedReplacement(_ *os.File, replacement *os.File, info fs.FileInf
 	}
 	return replacement.Sync()
 }
+
+func transferMountID(_ *os.Root, _ string) (uint64, error) {
+	return 0, errors.New("当前系统无法读取挂载点")
+}
+
+func transferFileVersion(info fs.FileInfo) string {
+	return info.ModTime().UTC().Format(time.RFC3339Nano) + "-" + strconv.FormatInt(info.Size(), 10)
+}
+
+func transferStageOwned(_ fs.FileInfo) bool { return true }

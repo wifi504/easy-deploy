@@ -35,7 +35,6 @@ import (
 
 const (
 	maxEditableFile = 2 << 20
-	maxFileUpload   = 512 << 20
 )
 
 var (
@@ -64,6 +63,7 @@ func registerFileManager(api *gin.RouterGroup, store *auth.Store) {
 	group := api.Group("/files", requirePanelUser(store))
 	manager := &fileManager{base: string(filepath.Separator)}
 	manager.registerFileShortcuts(group, store)
+	manager.registerFileTransfers(group, store)
 	group.GET("/list", manager.serveFileDirectory)
 	group.GET("/resolve-link", manager.resolveFileLink)
 	group.GET("/resolve-path", manager.resolveFilePath)
@@ -676,7 +676,6 @@ func (m *fileManager) uploadManagedFile(c *gin.Context) {
 		return
 	}
 	defer root.Close()
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFileUpload)
 	err := createManagedFile(root, name, c.Request.Body)
 	if err != nil {
 		writeFileError(c, err)

@@ -58,6 +58,9 @@
               <a-doption value="upload-directory">
                 上传文件夹
               </a-doption>
+              <a-doption value="resume-upload">
+                继续上传
+              </a-doption>
             </template>
           </a-dropdown>
         </div>
@@ -204,7 +207,7 @@
               {{ formatDate(record.modified) }}
             </template>
             <template #actions="{ record }">
-              <file-entry-actions :name="record.name" :kind="record.kind" :download-url="fileURL('content', entryPath(record.name))" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" />
+              <file-entry-actions :name="record.name" :kind="record.kind" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @download="openDownload(record.name)" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" />
             </template>
           </a-table>
         </template>
@@ -240,7 +243,7 @@
                 <a-checkbox :model-value="selection.includes(entryPath(entry.name))" :disabled="pickerDisabled" :aria-label="`选择 ${entry.name}`" @change="selectLocation(entryPath(entry.name))" />
               </div>
               <div v-else-if="!isPicker" class="flex items-center gap-2 border-0 border-t border-solid border-divider pt-2">
-                <file-entry-actions :name="entry.name" :kind="entry.kind" :download-url="fileURL('content', entryPath(entry.name))" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" />
+                <file-entry-actions :name="entry.name" :kind="entry.kind" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @download="openDownload(entry.name)" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" />
                 <a-checkbox v-if="canBatchSelect(entry)" class="ml-auto" :model-value="selectedEntries.has(entry.name)" :disabled="busy" :aria-label="`选择 ${entry.name}`" @change="toggleEntry(entry, !!$event)" />
               </div>
             </a-card>
@@ -344,12 +347,13 @@
       </template>
     </app-modal>
 
+    <file-upload-dialog v-if="isUploadAction" :directory="directory" :mode="action === 'upload-directory' ? 'directory' : 'files'" :resume-saved="action === 'resume-upload'" @close="action = undefined" @changed="refresh()" />
+    <file-download-dialog v-if="downloadTarget" v-bind="downloadTarget" @close="downloadTarget = undefined" />
     <app-modal
-      :visible="!!action"
+      :visible="!!action && !isUploadAction"
       :title="action ? actionTitles[action] : ''"
       :width="action === 'move' ? 'min(64rem, 94vw)' : undefined"
-      :ok-text="isUploadAction ? uploadButtonText : undefined"
-      :ok-button-props="{ disabled: action === 'move' && !moveSelection.length || isUploadAction && (uploadScanning || !uploads.length) }"
+      :ok-button-props="{ disabled: action === 'move' && !moveSelection.length }"
       :ok-loading="busy"
       :mask-closable="false"
       @cancel="closeAction"
@@ -362,13 +366,7 @@
         </p>
       </template>
       <a-form v-else-if="action !== 'delete'" layout="vertical" :model="{ destination }">
-        <a-form-item v-if="isUploadAction" :label="action === 'upload-directory' ? '选择文件夹' : '选择文件'" required>
-          <file-upload-dropzone v-model="uploads" v-model:scanning="uploadScanning" :mode="action === 'upload-directory' ? 'directory' : 'files'" :disabled="busy" />
-          <template #extra>
-            单个文件最多 512 MiB。
-          </template>
-        </a-form-item>
-        <a-form-item v-else label="名称" required>
+        <a-form-item label="名称" required>
           <a-input v-model="destination" :disabled="busy" />
         </a-form-item>
       </a-form>
@@ -459,7 +457,9 @@
       <img v-else-if="preview?.kind === 'image'" class="mx-auto block max-h-[68dvh] max-w-full object-contain" :src="mediaURL" :alt="openedPath" @error="previewError = '无法预览此图片'">
       <video v-else-if="preview?.kind === 'video'" class="mx-auto block max-h-[68dvh] max-w-full" :src="mediaURL" :aria-label="openedPath" controls preload="metadata" @error="previewError = '浏览器无法播放此视频格式'" />
       <a-empty v-else description="此文件无法在线编辑或预览">
-        <a :href="fileURL('content', openedPath)" download>下载文件</a>
+        <a-button type="text" @click="downloadTarget = { path: openedPath, filename: openedName }">
+          下载文件
+        </a-button>
       </a-empty>
     </app-modal>
   </section>
@@ -551,7 +551,7 @@ const detailsError = ref('')
 const detailsLoading = ref(false)
 let detailsRequest: AbortController | undefined
 type EntryAction = 'rename' | 'move' | 'delete'
-type FileAction = EntryAction | 'mkdir' | 'create' | 'upload' | 'upload-directory'
+type FileAction = EntryAction | 'mkdir' | 'create' | 'upload' | 'upload-directory' | 'resume-upload'
 type Preview = { kind: 'text', text: string, encoding: string, version: string } | { kind: 'image' | 'video' | 'binary' | 'text-lines' }
 interface TextLine {
   cursor: string
@@ -594,7 +594,8 @@ const directoryHistory = ref([directory.value])
 const historyIndex = ref(0)
 const listError = ref('')
 const action = ref<FileAction>()
-const isUploadAction = computed(() => action.value === 'upload' || action.value === 'upload-directory')
+const isUploadAction = computed(() => action.value === 'upload' || action.value === 'upload-directory' || action.value === 'resume-upload')
+const downloadTarget = ref<{ path: string, filename: string }>()
 const archiveAction = ref<{ action: 'compress' | 'extract', paths: string[], destination: string, batch: boolean }>()
 const forceDelete = ref(false)
 const pendingFiles = reactive(new Map<string, 'copy' | 'cut'>())
@@ -609,14 +610,6 @@ const selectedDirectories = computed(() => [
   ...selectedEntries.values(),
 ].filter(entry => entry.kind === 'directory'))
 const destination = ref('')
-const uploads = ref<{ path: string, file?: File }[]>([])
-const uploadButtonText = computed(() => {
-  const count = uploads.value.filter(entry => entry.file).length
-  return count === 0 && action.value === 'upload-directory' && uploads.value.length
-    ? '上传文件夹'
-    : `上传 ${count} 个文件`
-})
-const uploadScanning = ref(false)
 const busy = ref(false)
 const actionError = ref('')
 const openedPath = ref('')
@@ -723,6 +716,7 @@ const actionTitles = {
   'create': '新建文件',
   'upload': '上传文件',
   'upload-directory': '上传文件夹',
+  'resume-upload': '继续上传',
 }
 const nameSort = ref<'asc' | 'desc' | 'none'>('asc')
 const typeSort = ref<'asc' | 'desc' | 'none'>('asc')
@@ -1265,17 +1259,16 @@ function openAction(operation: FileAction, entry?: FileEntry) {
     : entry
       ? entryPath(entry.name)
       : ''
-  uploads.value = []
   actionError.value = ''
 }
 
 function closeAction() {
-  if (!busy.value && !uploadScanning.value)
+  if (!busy.value)
     action.value = undefined
 }
 
 function selectCreateAction(value: unknown) {
-  if (value === 'create' || value === 'mkdir' || value === 'upload' || value === 'upload-directory')
+  if (value === 'create' || value === 'mkdir' || value === 'upload' || value === 'upload-directory' || value === 'resume-upload')
     openAction(value)
 }
 
@@ -1291,8 +1284,6 @@ async function submitAction() {
   const entry = target.value
   const name = destination.value.trim()
   actionError.value = ''
-  if (operation === 'upload' || operation === 'upload-directory')
-    return submitUploads()
   const moveDirectory = moveSelection.value[0]
   if (operation === 'delete' && forceDelete.value) {
     return submitForceDelete(batchTargets.value.length
@@ -1344,45 +1335,10 @@ async function submitAction() {
   }
 }
 
-async function submitUploads() {
-  if (uploadScanning.value || !uploads.value.length)
-    return false
-  const oversized = uploads.value.find(entry => (entry.file?.size ?? 0) > 512 * 1024 * 1024)
-  if (oversized) {
-    actionError.value = `「${oversized.path}」超过 512 MiB`
-    return false
-  }
-  busy.value = true
-  const parent = directory.value.replace(/\/$/, '')
-  const pending = [...uploads.value].sort((a, b) => a.path.split('/').length - b.path.split('/').length)
-  let completed = 0
-  try {
-    for (const { path, file } of pending) {
-      try {
-        const location = `${parent}/${path}`
-        await checked(file
-          ? await fetch(fileURL('upload', location), { method: 'POST', body: file })
-          : await fetch(fileURL('change', location), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'upload-directory' }),
-            }))
-        uploads.value = uploads.value.filter(entry => entry.path !== path)
-        completed++
-      }
-      catch (error) {
-        actionError.value = `「${path}」上传失败：${message(error)}`
-        return false
-      }
-    }
-    action.value = undefined
-    Message.success('上传成功')
-    return true
-  }
-  finally {
-    busy.value = false
-    if (completed)
-      void refresh()
+function openDownload(filename: string) {
+  downloadTarget.value = {
+    path: entryPath(filename),
+    filename,
   }
 }
 

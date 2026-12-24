@@ -29,6 +29,7 @@ type User struct {
 }
 
 type Store struct {
+	dataDir      string
 	db           *sql.DB
 	taskWatchMu  sync.Mutex
 	taskWatchers map[string]map[chan struct{}]struct{}
@@ -90,11 +91,14 @@ func Open(dataDir string) (*Store, error) {
 	if err == nil {
 		err = migrateFileShortcuts(db)
 	}
+	if err == nil {
+		err = migrateFileTransfers(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, dataDir: dataDir}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

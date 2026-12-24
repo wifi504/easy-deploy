@@ -15,6 +15,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func transferMountID(root *os.Root, name string) (uint64, error) {
+	file, err := root.Open(name)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	var stat unix.Statx_t
+	if err := unix.Statx(int(file.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &stat); err != nil {
+		return 0, err
+	}
+	if stat.Mask&unix.STATX_MNT_ID == 0 {
+		return 0, unix.ENOSYS
+	}
+	return stat.Mnt_id, nil
+}
+
 func managedFileOwnership(info fs.FileInfo) map[string]string {
 	stat := info.Sys().(*syscall.Stat_t)
 	uid, gid := strconv.FormatUint(uint64(stat.Uid), 10), strconv.FormatUint(uint64(stat.Gid), 10)
@@ -107,4 +123,14 @@ func prepareManagedReplacement(original, replacement *os.File, info fs.FileInfo,
 		}
 	}
 	return replacement.Sync()
+}
+
+func transferFileVersion(info fs.FileInfo) string {
+	stat := info.Sys().(*syscall.Stat_t)
+	return strconv.FormatUint(uint64(stat.Dev), 16) + "-" + strconv.FormatUint(stat.Ino, 16) + "-" + strconv.FormatInt(stat.Ctim.Sec, 16) + "-" + strconv.FormatInt(stat.Ctim.Nsec, 16) + "-" + strconv.FormatInt(info.Size(), 16)
+}
+
+func transferStageOwned(info fs.FileInfo) bool {
+	stat := info.Sys().(*syscall.Stat_t)
+	return stat.Uid == uint32(os.Geteuid()) && info.Mode().Perm()&0o022 == 0
 }

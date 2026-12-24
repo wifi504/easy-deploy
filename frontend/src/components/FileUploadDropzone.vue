@@ -27,6 +27,7 @@
         </a-button>
       </div>
       <a-scrollbar
+        v-if="!hideFileList"
         outer-class="rounded border border-solid border-divider"
         :class="{ 'max-h-80 overflow-y-auto overscroll-contain': entries.length > 10 }"
         :tabindex="entries.length > 10 ? 0 : undefined"
@@ -52,7 +53,7 @@
 import { IconFile, IconFolder, IconUpload } from '@arco-design/web-vue/es/icon'
 import { computed, ref, useTemplateRef } from 'vue'
 
-const props = defineProps<{ mode: 'files' | 'directory', disabled?: boolean }>()
+const props = defineProps<{ mode: 'files' | 'directory', disabled?: boolean, hideFileList?: boolean }>()
 const entries = defineModel<{ path: string, file?: File }[]>({ required: true })
 const scanning = defineModel<boolean>('scanning', { required: true })
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
