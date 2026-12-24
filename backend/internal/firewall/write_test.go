@@ -4,8 +4,30 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestUFWPreflightDistinguishesEmptyNFTTablesFromRules(t *testing.T) {
+	const base = `{"nftables":[{"metainfo":{}},{"table":{"family":"ip","name":"filter"}},{"chain":{"family":"ip","table":"filter","name":"INPUT","hook":"input","policy":"accept"}}`
+	rules := base + `]}`
+	manager := &Manager{run: func(_ context.Context, tool string, _ ...string) (string, error) {
+		if tool == "nft" {
+			return rules, nil
+		}
+		return "", errToolUnavailable
+	}}
+	if err := manager.ensureNoConflictingFirewall(t.Context(), true); err != nil {
+		t.Fatalf("空的 iptables-nft 兼容表不应拦截 UFW：%v", err)
+	}
+	if err := manager.ensureUnconfiguredHost(t.Context()); err == nil {
+		t.Fatal("其他后端的空主机检查应继续拒绝已有表")
+	}
+	rules = base + `,{"rule":{"family":"ip","table":"filter","chain":"INPUT","expr":[{"drop":null}]}}]}`
+	if err := manager.ensureNoConflictingFirewall(t.Context(), true); err == nil || !strings.Contains(err.Error(), "ip / filter / INPUT") {
+		t.Fatalf("已有运行规则必须拦截并指出所在链：%v", err)
+	}
+}
 
 func TestPlanUFWAddPreflight(t *testing.T) {
 	rule, err := (RuleInput{Direction: "out", Protocol: "udp", Port: "0053-54", Peer: "192.0.2.42/24"}).Validate()

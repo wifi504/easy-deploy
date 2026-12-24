@@ -34,9 +34,10 @@ type Backend struct {
 }
 
 type Snapshot struct {
-	Backends []Backend
-	Rules    []Rule
-	Warnings []string
+	Backends                 []Backend
+	Rules                    []Rule
+	Warnings                 []string
+	UFWInitializationBlocker string
 }
 
 var errToolUnavailable = errors.New("防火墙命令不可用")
@@ -88,6 +89,13 @@ func inspect(ctx context.Context, run probeCommand) Snapshot {
 			result.Rules = append(result.Rules, parseUFW(ufw)...)
 		case err == nil && strings.HasPrefix(ufw, "Status: inactive"):
 			state = "inactive"
+			if rules, err := readUFWConfiguredRules(ctx, run); err != nil {
+				result.UFWInitializationBlocker = err.Error()
+				result.Warnings = append(result.Warnings, err.Error())
+			} else if len(rules) > 0 {
+				result.UFWInitializationBlocker = "UFW 已有保存的规则，请使用「启用」加载现有配置"
+				result.Rules = append(result.Rules, displaySavedUFWRules(rules)...)
+			}
 		default:
 			result.Warnings = append(result.Warnings, "无法读取 UFW 运行状态。")
 		}

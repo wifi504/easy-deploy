@@ -8,6 +8,28 @@ import (
 	"strings"
 )
 
+func displaySavedUFWRules(lines []string) []Rule {
+	rules := make([]Rule, 0, len(lines))
+	for _, line := range lines {
+		rule := Rule{Source: "UFW", Scope: "已保存 · 未生效", Action: "custom", Direction: "in", Description: line}
+		if parsed, ok := ufwSimpleRule(line); ok {
+			rule.Direction, rule.Action = parsed.Direction, parsed.Action
+			rule.Protocol, rule.Port, rule.Peer = parsed.Protocol, parsed.Port, parsed.Peer
+			if parsed.Local != "" && parsed.Local != "any" {
+				rule.Port = parsed.Local + " " + rule.Port
+			}
+			rule.Description = parsed.Remark
+		} else {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[2] == "out" {
+				rule.Direction = "out"
+			}
+		}
+		rules = append(rules, rule)
+	}
+	return rules
+}
+
 var ufwRule = regexp.MustCompile(`^\[\s*[0-9]+\]\s+(.+?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)\s+(IN|OUT)\s+(.+)$`)
 
 func parseUFW(output string) []Rule {

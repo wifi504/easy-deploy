@@ -40,9 +40,12 @@
               </a-tooltip>
             </dd>
           </dl>
+          <p v-if="backend.name === 'UFW' && !ufwActive && ufwEnableBlocker" class="mt-3 mb-0 break-words text-xs text-[var(--color-text-2)]">
+            {{ ufwEnableBlocker }}
+          </p>
           <div v-if="backend.name === 'UFW' && canManage" class="mt-3 flex flex-wrap gap-2">
-            <disabled-action-hint :reason="trialLockReason">
-              <a-button :class="{ 'pointer-events-none': !!trial }" type="secondary" size="mini" :status="ufwActive ? 'warning' : 'success'" :disabled="!!trial" @click="openRuleForm(ufwActive ? 'disable' : 'enable')">
+            <disabled-action-hint :reason="trialLockReason || (!ufwActive ? ufwEnableBlocker : '')">
+              <a-button :class="{ 'pointer-events-none': !!trial || (!ufwActive && !!ufwEnableBlocker) }" type="secondary" size="mini" :status="ufwActive ? 'warning' : 'success'" :disabled="!!trial || (!ufwActive && !!ufwEnableBlocker)" @click="openRuleForm(ufwActive ? 'disable' : 'enable')">
                 <template #icon>
                   <icon-poweroff />
                 </template>
@@ -57,8 +60,8 @@
                 默认策略
               </a-button>
             </disabled-action-hint>
-            <disabled-action-hint v-if="!ufwActive" :reason="trialLockReason">
-              <a-button :class="{ 'pointer-events-none': !!trial }" type="secondary" size="mini" :disabled="!!trial" @click="openRuleForm('initialize')">
+            <disabled-action-hint v-if="!ufwActive" :reason="trialLockReason || ufwInitializationBlocker || ufwEnableBlocker">
+              <a-button :class="{ 'pointer-events-none': !!trial || !!ufwInitializationBlocker || !!ufwEnableBlocker }" type="secondary" size="mini" :disabled="!!trial || !!ufwInitializationBlocker || !!ufwEnableBlocker" @click="openRuleForm('initialize')">
                 <template #icon>
                   <icon-plus />
                 </template>
@@ -305,6 +308,9 @@
       <p class="mt-0">
         试用变更会立即生效。请在 3 分钟内验证面板和 SSH 连接并确认保留，超时会自动回退。
       </p>
+      <p v-if="operation === 'enable' && selectedBackend === 'UFW'">
+        请用新的 SSH 会话和浏览器连接验证当前访问来源。UFW 控制宿主机访问，Docker 发布的端口仍由 Docker 的规则管理。
+      </p>
       <p v-if="operation === 'delete' && previousRule">
         试用变更将删除 {{ actionLabels[previousRule.action] }} {{ previousRule.protocol.toUpperCase() }}/{{ previousRule.port }} 的规则。
       </p>
@@ -393,6 +399,8 @@ const backends = ref<FirewallBackend[]>([])
 const warnings = ref<string[]>([])
 const error = ref('')
 const canManage = ref(false)
+const ufwInitializationBlocker = ref('')
+const ufwEnableBlocker = ref('')
 const canManageFirewalld = ref(false)
 const selectedBackend = ref<FirewallEngine>('UFW')
 const native = ref<NativeFirewall>()
@@ -481,6 +489,8 @@ async function load(target: number, size?: ManagementPageSize) {
     if (response && id === requestID) {
       backends.value = response.backends
       canManage.value = response.canManageUFW === true
+      ufwInitializationBlocker.value = response.ufwInitializationBlocker ?? ''
+      ufwEnableBlocker.value = response.ufwEnableBlocker ?? ''
       canManageFirewalld.value = response.canManageFirewalld === true
       native.value = response.native
       initialPorts.value = response.initialPorts ?? []

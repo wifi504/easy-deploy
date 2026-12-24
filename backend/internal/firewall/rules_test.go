@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+func TestInspectShowsSavedRulesWhenUFWIsInactive(t *testing.T) {
+	snapshot := inspect(t.Context(), func(_ context.Context, tool string, args ...string) (string, error) {
+		if tool == "ufw" && len(args) >= 1 {
+			switch args[0] {
+			case "status":
+				return "Status: inactive\n", nil
+			case "show":
+				return "Added user rules (see 'ufw status' for running firewall):\nufw allow 22/tcp\nufw deny out 443/tcp\nufw allow OpenSSH\n", nil
+			}
+		}
+		return "", errToolUnavailable
+	})
+	incoming, _ := snapshot.Page("in", 0, 10)
+	outgoing, _ := snapshot.Page("out", 0, 10)
+	if len(incoming) != 2 || incoming[0].Port != "22" || incoming[0].Scope != "已保存 · 未生效" ||
+		incoming[0].Editable != nil || incoming[1].Description != "ufw allow OpenSSH" ||
+		len(outgoing) != 1 || outgoing[0].Port != "443" {
+		t.Fatalf("未生效的 UFW 规则显示错误：入站 %+v，出站 %+v", incoming, outgoing)
+	}
+}
+
 func TestRuleReadersKeepInboundAndOutboundSeparate(t *testing.T) {
 	ufw := parseUFW("Status: active\n[ 1] 22/tcp    ALLOW IN     10.0.0.0/24\n[ 2] 192.0.2.5 443/tcp    DENY OUT    Anywhere # test")
 	if len(ufw) != 2 || ufw[0].Peer != "10.0.0.0/24" || ufw[1].Direction != "out" || ufw[1].Peer != "192.0.2.5" || ufw[1].Port != "443" {

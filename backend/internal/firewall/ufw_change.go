@@ -87,21 +87,7 @@ func (m *Manager) observe(ctx context.Context, field string) (string, error) {
 		}
 		return "", errors.New("无法确认 UFW 运行状态")
 	case "ufw-rules":
-		out, err := m.run(ctx, "ufw", "show", "added")
-		if err != nil || !strings.HasPrefix(out, "Added user rules") {
-			return "", errors.New("无法读取 UFW 已配置规则")
-		}
-		lines := []string{}
-		for _, line := range strings.Split(out, "\n") {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "ufw ") {
-				if rule, ok := ufwSimpleRule(line); ok {
-					line = strings.Join(rule.args(), " ")
-				}
-				lines = append(lines, line)
-			}
-		}
-		return encodeRules(lines), nil
+		return observeUFWConfiguredRules(ctx, m.run)
 	case "incoming", "outgoing":
 		data, err := os.ReadFile("/etc/default/ufw")
 		if err != nil {
@@ -126,6 +112,38 @@ func (m *Manager) observe(ctx context.Context, field string) (string, error) {
 		return "", errors.New("无法识别 UFW 默认策略")
 	}
 	return "", errors.New("不支持的防火墙状态")
+}
+
+func observeUFWConfiguredRules(ctx context.Context, run probeCommand) (string, error) {
+	lines, err := readUFWConfiguredRules(ctx, run)
+	if err != nil {
+		return "", err
+	}
+	for i, line := range lines {
+		if rule, ok := ufwSimpleRule(line); ok {
+			lines[i] = strings.Join(rule.args(), " ")
+		}
+	}
+	return encodeRules(lines), nil
+}
+
+func readUFWConfiguredRules(ctx context.Context, run probeCommand) ([]string, error) {
+	out, err := run(ctx, "ufw", "show", "added")
+	if err != nil || !strings.HasPrefix(strings.TrimSpace(out), "Added user rules") {
+		return nil, errors.New("无法读取 UFW 已配置规则")
+	}
+	lines := []string{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n")[1:] {
+		line = strings.TrimSpace(line)
+		if line == "" || line == "(None)" {
+			continue
+		}
+		if !strings.HasPrefix(line, "ufw ") {
+			return nil, errors.New("无法识别 UFW 已配置规则的输出")
+		}
+		lines = append(lines, line)
+	}
+	return lines, nil
 }
 
 func encodeRules(rules []string) string {
@@ -192,8 +210,12 @@ func (m *Manager) planUFW(ctx context.Context, input Change) ([]step, error) {
 			return nil, err
 		}
 		if input.Operation == "enable" {
-			if err := m.ensureUnconfiguredHost(ctx); err != nil {
-				return nil, err
+			if conflict := m.ensureNoConflictingFirewall(ctx, true); conflict != nil {
+				coexist, err := m.planUFWCoexist(ctx)
+				if err != nil {
+					return nil, errors.Join(conflict, err)
+				}
+				return []step{coexist}, nil
 			}
 		}
 		return []step{ufwRuntimeStep(state, input.Operation)}, nil
@@ -278,13 +300,19 @@ func (m *Manager) planUFWInsert(ctx context.Context, rules []string, rule RuleIn
 
 func (m *Manager) planUFWInit(ctx context.Context, ports []int, state string) ([]step, error) {
 	before, err := m.observe(ctx, "ufw-rules")
-	if err != nil || state != "disable" || before != "[]" {
-		return nil, errors.New("只有未启用且没有配置规则的 UFW 可以初始化")
+	if err != nil {
+		return nil, err
+	}
+	if state != "disable" {
+		return nil, errors.New("UFW 已启用，无法初始化")
+	}
+	if before != "[]" {
+		return nil, errors.New("UFW 已有保存的规则，请使用「启用」加载现有配置")
 	}
 	if err := m.ensureUFWBoot(ctx, state); err != nil {
 		return nil, err
 	}
-	if err := m.ensureUnconfiguredHost(ctx); err != nil {
+	if err := m.ensureNoConflictingFirewall(ctx, true); err != nil {
 		return nil, err
 	}
 	if len(ports) == 0 || len(ports) > 8 {
@@ -428,10 +456,26 @@ func (m *Manager) ensureUFWBoot(ctx context.Context, runtime string) error {
 }
 
 func (m *Manager) ensureUnconfiguredHost(ctx context.Context) error {
+	return m.ensureNoConflictingFirewall(ctx, false)
+}
+
+func (m *Manager) UFWEnableBlocker(ctx context.Context) string {
+	if err := m.ensureUFWBoot(ctx, "disable"); err != nil {
+		return err.Error()
+	}
+	if err := m.ensureNoConflictingFirewall(ctx, true); err != nil {
+		if coexistErr := m.checkUFWCoexist(ctx); coexistErr != nil {
+			return errors.Join(err, coexistErr).Error()
+		}
+	}
+	return ""
+}
+
+func (m *Manager) ensureNoConflictingFirewall(ctx context.Context, allowEmptyIPTablesTables bool) error {
 	unavailable := errors.New("无法确认主机没有现有防火墙规则")
 	state, err := m.run(ctx, "firewall-cmd", "--state")
 	if !errors.Is(err, errToolUnavailable) && strings.TrimSpace(state) != "not running" {
-		return unavailable
+		return errors.New("firewalld 正在运行或状态无法确认，无法安全变更防火墙")
 	}
 	readable := false
 	data, err := m.run(ctx, "nft", "-j", "list", "ruleset")
@@ -439,8 +483,11 @@ func (m *Manager) ensureUnconfiguredHost(ctx context.Context) error {
 		var result struct {
 			Objects []map[string]json.RawMessage `json:"nftables"`
 		}
-		if err != nil || json.Unmarshal([]byte(data), &result) != nil || len(result.Objects) != 1 || len(result.Objects[0]["metainfo"]) == 0 {
-			return unavailable
+		if err != nil || json.Unmarshal([]byte(data), &result) != nil || len(result.Objects) == 0 || len(result.Objects[0]["metainfo"]) == 0 {
+			return errors.New("无法读取 nftables 运行规则，无法安全变更防火墙")
+		}
+		if err := nftConflict(result.Objects[1:], allowEmptyIPTablesTables); err != nil {
+			return err
 		}
 		readable = true
 	}
@@ -450,17 +497,17 @@ func (m *Manager) ensureUnconfiguredHost(ctx context.Context) error {
 			continue
 		}
 		if err != nil {
-			return unavailable
+			return fmt.Errorf("无法读取 %s 的运行规则", name)
 		}
 		readable = true
 		for _, line := range strings.Split(out, "\n") {
 			if strings.HasPrefix(line, "-") {
-				return unavailable
+				return fmt.Errorf("%s 检测到运行规则，无法安全变更防火墙", name)
 			}
 			if strings.HasPrefix(line, ":") {
 				fields := strings.Fields(line)
 				if len(fields) < 2 || fields[1] != "ACCEPT" {
-					return unavailable
+					return fmt.Errorf("%s 检测到自定义链或非 ACCEPT 策略，无法安全变更防火墙", name)
 				}
 			}
 		}
@@ -469,4 +516,70 @@ func (m *Manager) ensureUnconfiguredHost(ctx context.Context) error {
 		return unavailable
 	}
 	return nil
+}
+
+func nftConflict(objects []map[string]json.RawMessage, allowEmptyIPTablesTables bool) error {
+	for _, object := range objects {
+		// 某些表达式的值是字符串，单独解析跳转，避免影响规则位置的读取。
+		var location struct {
+			Family, Table, Chain string
+			Expr                 []map[string]json.RawMessage
+		}
+		if json.Unmarshal(object["rule"], &location) != nil || location.Chain == "" {
+			continue
+		}
+		for _, expr := range location.Expr {
+			for _, verdict := range []string{"jump", "goto"} {
+				var jump struct{ Target string }
+				if json.Unmarshal(expr[verdict], &jump) == nil && jump.Target != "" {
+					return fmt.Errorf("nftables 仍有运行规则（%s / %s / %s → %s），无法安全变更防火墙",
+						location.Family, location.Table, location.Chain, jump.Target)
+				}
+			}
+		}
+		return fmt.Errorf("nftables 仍有运行规则（%s / %s / %s），无法安全变更防火墙", location.Family, location.Table, location.Chain)
+	}
+	for _, object := range objects {
+		if allowEmptyIPTablesTables && emptyIPTablesNFTObject(object) {
+			continue
+		}
+		for kind, raw := range object {
+			var item struct{ Family, Table, Name string }
+			if json.Unmarshal(raw, &item) == nil && item.Name != "" {
+				location := item.Family + " / " + item.Name
+				if item.Table != "" {
+					location = item.Family + " / " + item.Table + " / " + item.Name
+				}
+				return fmt.Errorf("nftables 仍有活动配置（%s，%s），无法安全变更防火墙", location, kind)
+			}
+		}
+		return errors.New("nftables 仍有活动配置，无法安全变更防火墙")
+	}
+	return nil
+}
+
+func emptyIPTablesNFTObject(object map[string]json.RawMessage) bool {
+	if len(object) != 1 {
+		return false
+	}
+	for _, kind := range []string{"table", "chain"} {
+		raw := object[kind]
+		if len(raw) == 0 {
+			continue
+		}
+		var item struct{ Family, Table, Name, Hook, Policy string }
+		if json.Unmarshal(raw, &item) != nil || (item.Family != "ip" && item.Family != "ip6") {
+			return false
+		}
+		table := item.Table
+		if kind == "table" {
+			table = item.Name
+		}
+		if !slices.Contains([]string{"filter", "nat", "mangle", "raw", "security"}, table) {
+			return false
+		}
+		return kind == "table" || (item.Policy == "accept" && item.Name == strings.ToUpper(item.Hook) &&
+			slices.Contains([]string{"prerouting", "input", "forward", "output", "postrouting"}, item.Hook))
+	}
+	return false
 }

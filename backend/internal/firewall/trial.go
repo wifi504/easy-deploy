@@ -127,6 +127,9 @@ func (m *Manager) begin(ctx context.Context, steps []step, auditID int64, detail
 		if err == nil && current != item.Before {
 			err = errors.New("防火墙配置已发生变化，请刷新后重试")
 		}
+		if err == nil && item.Forward.Tool == "ufw-coexist" {
+			err = m.verifyUFWCoexistPlan(ctx, item.Forward.Args)
+		}
 		if err == nil {
 			record.Started = i + 1
 			err = m.save(record)
@@ -164,6 +167,12 @@ func (m *Manager) rollback(ctx context.Context, record trialRecord) error {
 		}
 		switch current {
 		case item.Before:
+			// 启用可能在 UFW 报 active 之前已改变部分内核规则或配置。
+			if item.Reverse.Tool == "ufw-coexist" {
+				if err := m.execute(ctx, item.Reverse); err != nil {
+					return err
+				}
+			}
 		case item.After:
 			if err := m.execute(ctx, item.Reverse); err != nil {
 				return err

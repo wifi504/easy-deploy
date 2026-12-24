@@ -28,6 +28,8 @@ interface FirewallPage extends ManagementPage<FirewallRule> {
   backends: FirewallBackend[]
   warnings?: string[]
   canManageUFW?: boolean
+  ufwInitializationBlocker?: string
+  ufwEnableBlocker?: string
   canManageFirewalld?: boolean
   initialPorts?: number[]
   trial?: FirewallTrial

@@ -136,6 +136,7 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 		result["backends"] = snapshot.Backends
 		result["native"] = native
 		result["warnings"] = snapshot.Warnings
+		result["ufwInitializationBlocker"] = snapshot.UFWInitializationBlocker
 		if manager != nil {
 			trial, err := manager.Pending()
 			if err != nil {
@@ -148,6 +149,11 @@ func registerFirewall(api *gin.RouterGroup, store *auth.Store, manager *firewall
 			result["canManageUFW"] = slices.ContainsFunc(snapshot.Backends, func(backend firewall.Backend) bool {
 				return backend.Name == "UFW" && (backend.Runtime == "active" || backend.Runtime == "inactive")
 			})
+			if slices.ContainsFunc(snapshot.Backends, func(backend firewall.Backend) bool {
+				return backend.Name == "UFW" && backend.Runtime == "inactive"
+			}) {
+				result["ufwEnableBlocker"] = manager.UFWEnableBlocker(ctx)
+			}
 			canManageFirewalld := slices.ContainsFunc(snapshot.Backends, func(backend firewall.Backend) bool {
 				return backend.Name == "firewalld" && (backend.Runtime == "active" || backend.Runtime == "inactive")
 			})

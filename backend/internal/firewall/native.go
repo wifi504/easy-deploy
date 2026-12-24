@@ -178,6 +178,9 @@ func nativeCommand(field, current string, next NativeProfile) command {
 }
 
 func (m *Manager) execute(ctx context.Context, cmd command) error {
+	if cmd.Tool == "ufw-coexist" {
+		return m.executeUFWCoexist(ctx, cmd.Args)
+	}
 	if cmd.Tool == "@ufw-position" {
 		return m.applyUFWPosition(ctx, cmd.Args)
 	}
