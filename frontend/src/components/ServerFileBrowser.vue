@@ -118,6 +118,7 @@
           </a-tooltip>
         </div>
       </div>
+      <file-quick-access :directory="directory" :disabled="loading || initialLoading || (isPicker && pickerDisabled)" @navigate="navigate" />
       <a-alert v-if="listError" class="mb-3" type="error">
         {{ listError }}
       </a-alert>

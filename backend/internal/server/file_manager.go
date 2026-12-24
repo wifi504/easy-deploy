@@ -63,6 +63,7 @@ type fileManager struct {
 func registerFileManager(api *gin.RouterGroup, store *auth.Store) {
 	group := api.Group("/files", requirePanelUser(store))
 	manager := &fileManager{base: string(filepath.Separator)}
+	manager.registerFileShortcuts(group, store)
 	group.GET("/list", manager.serveFileDirectory)
 	group.GET("/resolve-link", manager.resolveFileLink)
 	group.GET("/resolve-path", manager.resolveFilePath)
