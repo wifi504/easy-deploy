@@ -1,3 +1,3 @@
 <template>
-  <server-file-browser class="mx-auto w-full max-w-5xl" />
+  <server-file-browser />
 </template>

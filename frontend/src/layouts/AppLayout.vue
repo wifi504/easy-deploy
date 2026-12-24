@@ -34,8 +34,10 @@
         </a-scrollbar>
       </aside>
       <a-scrollbar outer-class="min-h-0 min-w-0 flex-1" class="h-full overflow-y-auto" tabindex="0" role="region" aria-label="页面内容">
-        <main class="@container min-w-0 px-3 py-5 sm:px-6 sm:py-8">
-          <slot />
+        <main class="min-w-0 px-3 py-5 sm:px-6 sm:py-8">
+          <div class="@container mx-auto w-full max-w-5xl min-w-0">
+            <slot />
+          </div>
         </main>
       </a-scrollbar>
     </div>

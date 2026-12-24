@@ -1,5 +1,5 @@
 <template>
-  <section class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
+  <section class="grid min-w-0 gap-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 text-2xl font-semibold">
         系统服务管理

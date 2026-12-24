@@ -1,5 +1,5 @@
 <template>
-  <div class="mx-auto grid w-full max-w-5xl min-w-0 grid-cols-1 gap-5">
+  <div class="grid min-w-0 grid-cols-1 gap-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 min-w-0 text-xl font-semibold sm:text-2xl">
         SSH / 系统用户管理
