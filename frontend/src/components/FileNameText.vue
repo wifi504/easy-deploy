@@ -1,14 +1,18 @@
 <template>
   <a-tooltip :content="name" :disabled="displayName === name" content-class="wrap-anywhere">
-    <span ref="label" class="block min-w-0 flex-1 truncate">{{ displayName }}</span>
+    <span class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
+      <span v-if="naturalWidth" ref="naturalLabel" class="invisible col-start-1 row-start-1 w-max whitespace-nowrap" aria-hidden="true">{{ name }}</span>
+      <span ref="label" class="col-start-1 row-start-1 truncate">{{ displayName }}</span>
+    </span>
   </a-tooltip>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
-const props = defineProps<{ name: string }>()
+const props = defineProps<{ name: string, naturalWidth?: boolean }>()
 const label = useTemplateRef('label')
+const naturalLabel = useTemplateRef('naturalLabel')
 const displayName = ref(props.name)
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 let observer: ResizeObserver | undefined
@@ -19,10 +23,11 @@ function fitName() {
   if (!element || !measure)
     return
 
-  const width = element.clientWidth
+  const width = element.getBoundingClientRect().width
   const style = getComputedStyle(element)
   measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  if (measure.measureText(props.name).width <= width) {
+  const fullWidth = naturalLabel.value?.getBoundingClientRect().width ?? measure.measureText(props.name).width
+  if (fullWidth <= width) {
     displayName.value = props.name
     return
   }

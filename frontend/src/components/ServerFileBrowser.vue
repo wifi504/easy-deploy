@@ -177,11 +177,15 @@
               <div class="flex min-w-0 items-center gap-3" :data-focused-file="record.name === focusedFile ? '' : undefined">
                 <a-checkbox v-if="isPicker && canSelectKind(record.kind)" class="shrink-0" :model-value="selection.includes(entryPath(record.name))" :disabled="pickerDisabled" :aria-label="`选择 ${record.name}`" @change="selectLocation(entryPath(record.name))" />
                 <a-checkbox v-else-if="!isPicker && canBatchSelect(record)" class="shrink-0" :model-value="selectedEntries.has(record.name)" :disabled="busy" :aria-label="`选择 ${record.name}`" @change="toggleEntry(record, !!$event)" />
-                <button v-if="canOpen(record)" type="button" class="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :aria-label="record.name" @click="openEntry(record)">
+                <button v-if="canOpen(record)" type="button" class="flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :class="record.linkTarget ? 'max-w-[50%] shrink-0' : 'flex-1'" :aria-label="record.name" @click="openEntry(record)">
                   <component :is="record.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
-                  <file-name-text :name="record.name" />
+                  <file-name-text :name="record.name" :natural-width="!!record.linkTarget" />
                 </button>
                 <file-name-text v-else :name="record.name" />
+                <span v-if="record.linkTarget" class="flex min-w-0 flex-1 items-center gap-1 text-sm text-[var(--color-text-2)]">
+                  <span class="shrink-0">-&gt;</span>
+                  <file-name-text :name="linkTargetLabel(record)" />
+                </span>
               </div>
             </template>
             <template #kind="{ record }">
@@ -210,10 +214,16 @@
           </div>
           <div v-if="result.items.length" class="grid gap-3 sm:grid-cols-2">
             <a-card v-for="entry in result.items" :key="entry.name" size="small" class="min-w-0" :class="{ 'bg-[var(--color-primary-light-1)]!': entry.name === focusedFile }" :data-focused-file="entry.name === focusedFile ? '' : undefined">
-              <button v-if="canOpen(entry)" type="button" class="flex w-full min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :aria-label="entry.name" @click="openEntry(entry)">
-                <component :is="entry.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
-                <file-name-text :name="entry.name" />
-              </button>
+              <div v-if="canOpen(entry)" class="flex min-w-0 items-center gap-2">
+                <button type="button" class="flex min-w-0 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-sm text-[rgb(var(--link-6))] hover:underline" :class="entry.linkTarget ? 'max-w-[50%] shrink-0' : 'flex-1'" :aria-label="entry.name" @click="openEntry(entry)">
+                  <component :is="entry.kind === 'directory' ? IconFolder : IconFile" class="shrink-0" aria-hidden="true" />
+                  <file-name-text :name="entry.name" :natural-width="!!entry.linkTarget" />
+                </button>
+                <span v-if="entry.linkTarget" class="flex min-w-0 flex-1 items-center gap-1 text-sm text-[var(--color-text-2)]">
+                  <span class="shrink-0">-&gt;</span>
+                  <file-name-text :name="linkTargetLabel(entry)" />
+                </span>
+              </div>
               <div v-else class="flex min-w-0 font-semibold">
                 <file-name-text :name="entry.name" />
               </div>
@@ -470,13 +480,10 @@ interface FileEntry {
   kind: EntryKind
   size: number
   modified: string
+  linkTarget?: string
+  linkTargetKind?: 'file' | 'directory' | 'invalid'
 }
-interface FileDetails {
-  size: number
-  modified: string
-  mode: number
-  ownership?: { user?: string, group?: string, uid: string, gid: string } | null
-}
+
 const props = withDefaults(defineProps<{
   mode?: 'manager' | 'picker'
   startDirectory?: string
@@ -488,6 +495,12 @@ const props = withDefaults(defineProps<{
   startDirectory: '/',
   selectableKinds: () => ['directory', 'file'],
 })
+interface FileDetails {
+  size: number
+  modified: string
+  mode: number
+  ownership?: { user?: string, group?: string, uid: string, gid: string } | null
+}
 const permissionGroups = [
   {
     label: '所有者',
@@ -691,6 +704,14 @@ const kindLabels = {
   file: '文件',
   symlink: '符号链接',
   special: '特殊文件',
+}
+
+function linkTargetLabel(entry: FileEntry) {
+  return entry.linkTargetKind
+    ? `${entry.linkTarget} (${entry.linkTargetKind === 'invalid'
+      ? '无效'
+      : kindLabels[entry.linkTargetKind]})`
+    : entry.linkTarget ?? ''
 }
 const actionTitles = {
   'rename': '重命名',

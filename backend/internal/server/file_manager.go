@@ -47,10 +47,12 @@ var (
 )
 
 type managedFile struct {
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"`
-	Size     int64     `json:"size"`
-	Modified time.Time `json:"modified"`
+	Name           string    `json:"name"`
+	Kind           string    `json:"kind"`
+	Size           int64     `json:"size"`
+	Modified       time.Time `json:"modified"`
+	LinkTarget     string    `json:"linkTarget,omitempty"`
+	LinkTargetKind string    `json:"linkTargetKind,omitempty"`
 }
 
 type fileManager struct {
@@ -408,6 +410,7 @@ func (m *fileManager) serveFileDirectory(c *gin.Context) {
 			continue
 		}
 		kind := "special"
+		var linkTarget, linkTargetKind string
 		switch {
 		case info.IsDir():
 			kind = "directory"
@@ -415,8 +418,28 @@ func (m *fileManager) serveFileDirectory(c *gin.Context) {
 			kind = "file"
 		case info.Mode()&os.ModeSymlink != 0:
 			kind = "symlink"
+			if target, err := root.Readlink(filepath.Join(name, entry.Name())); err == nil {
+				target = filepath.ToSlash(target)
+				if path.IsAbs(target) {
+					linkTarget = path.Clean(target)
+				} else {
+					linkTarget = path.Join("/", filepath.ToSlash(name), target)
+				}
+				if resolved, err := managedLinkTarget(root, filepath.Join(name, entry.Name())); err == nil {
+					if targetInfo, err := regularOrDirectory(root, resolved); err == nil {
+						linkTargetKind = "file"
+						if targetInfo.IsDir() {
+							linkTargetKind = "directory"
+						}
+					} else if errors.Is(err, fs.ErrNotExist) {
+						linkTargetKind = "invalid"
+					}
+				} else if errors.Is(err, fs.ErrNotExist) {
+					linkTargetKind = "invalid"
+				}
+			}
 		}
-		items = append(items, managedFile{Name: entry.Name(), Kind: kind, Size: info.Size(), Modified: info.ModTime()})
+		items = append(items, managedFile{Name: entry.Name(), Kind: kind, Size: info.Size(), Modified: info.ModTime(), LinkTarget: linkTarget, LinkTargetKind: linkTargetKind})
 	}
 	writeManagementPage(c, page, size, len(entries), items)
 }
