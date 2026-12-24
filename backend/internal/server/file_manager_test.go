@@ -247,17 +247,32 @@ func TestManagedFileSaveConflictAndEncoding(t *testing.T) {
 	if err := root.WriteFile("config.txt", before, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := saveManagedText(root, "config.txt", "误覆盖", "stale"); !errors.Is(err, errFileConflict) {
+	if _, err := saveManagedText(root, "config.txt", "误覆盖", "stale", false); !errors.Is(err, errFileConflict) {
 		t.Fatalf("stale save = %v", err)
 	}
 	after := encodeManagedText("新值\r\n", "utf16le")
-	version, err := saveManagedText(root, "config.txt", "新值\r\n", fileVersion(before))
+	original, err := root.Stat("config.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := saveManagedText(root, "config.txt", "新值\r\n", fileVersion(before), false)
 	if err != nil || version != fileVersion(after) {
 		t.Fatalf("save = %q, %v", version, err)
 	}
 	actual, err := root.ReadFile("config.txt")
 	if err != nil || !bytes.Equal(actual, after) {
 		t.Fatalf("saved bytes = %x, %v", actual, err)
+	}
+	current, err := root.Stat("config.txt")
+	if err != nil || !os.SameFile(original, current) {
+		t.Fatalf("默认保存应保留原文件：%v", err)
+	}
+	if _, err := saveManagedText(root, "config.txt", "替换\r\n", version, true); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := root.Stat("config.txt")
+	if err != nil || os.SameFile(current, replacement) {
+		t.Fatalf("强制写入应替换原文件：%v", err)
 	}
 }
 

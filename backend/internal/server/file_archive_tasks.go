@@ -226,11 +226,18 @@ func fileArchiveTaskHandler(base, dataDir string) auth.TaskHandler {
 			}
 			return "输出已存在或无法访问", err
 		}
-		stage := filepath.Join(target, ".easy-deploy-archive-"+rand.Text())
-		if err := root.Mkdir(stage, 0o700); err != nil {
+		var excluded []string
+		if input.Action == "compress" {
+			for _, location := range input.Paths {
+				source, _ := managedPath(location)
+				excluded = append(excluded, source)
+			}
+		}
+		stage, err := createFileWorkspace(root, dataDir, target, "archives", rand.Text(), excluded)
+		if err != nil {
 			return "无法创建归档临时目录", err
 		}
-		defer root.RemoveAll(stage)
+		defer removeFileWorkspace(root, dataDir, stage, true)
 		runner.output = filepath.Join(stage, "data")
 		if err := root.Mkdir(runner.output, 0o700); err != nil {
 			return "无法创建归档输出目录", err

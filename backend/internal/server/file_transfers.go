@@ -25,6 +25,14 @@ import (
 )
 
 const maxTransferChunk = 8 << 20
+const transferStageReadme = `Easy Deploy 上传暂存目录
+
+此目录用于存放上传中的文件数据，以便断点续传。它与上传目标位于同一挂载点，校验成功后，暂存文件会移动到目标位置。
+
+只要还有正在上传、暂停或中断后需要继续的任务，请保留此目录。若不再需要续传，请先在面板取消相关上传任务。全部任务完成或取消后，面板会清理空的暂存目录。
+
+如果只剩这份 README 或空的 transfers 目录，且没有未完成的上传，可以删除此暂存目录。Easy Deploy 的主数据目录另有用途，请勿删除。
+`
 
 type fileTransfer struct {
 	Kind    string `json:"kind"`
@@ -226,7 +234,7 @@ func (t *fileTransfers) create(c *gin.Context) {
 	}
 	if err = t.save(c, id, &transfer); err != nil {
 		if transfer.Stage != "" {
-			_ = root.RemoveAll(transfer.Stage)
+			_ = t.removeStage(root, transfer.Stage, true)
 		}
 		authError(c, err)
 		return
@@ -235,66 +243,11 @@ func (t *fileTransfers) create(c *gin.Context) {
 }
 
 func (t *fileTransfers) stage(root *os.Root, parent, id string) (string, error) {
-	// 在宿主根目录下定位同一个挂载实例，绑定挂载不能仅靠设备号判断。
-	destinationMount, mountErr := transferMountID(root, parent)
-	base := filepath.Join(parent, ".easy-deploy")
-	if mountErr == nil {
-		if data, err := filepath.Rel(root.Name(), t.store.DataDir()); err == nil && filepath.IsLocal(data) {
-			if dataMount, err := transferMountID(root, data); err == nil && dataMount == destinationMount {
-				base = data
-			}
-		}
-		if base == filepath.Join(parent, ".easy-deploy") {
-			mount := parent
-			for mount != "." {
-				next := filepath.Dir(mount)
-				candidate, err := transferMountID(root, next)
-				if err != nil || candidate != destinationMount {
-					break
-				}
-				mount = next
-			}
-			base = filepath.Join(mount, ".easy-deploy")
-		}
-	}
-	makeStage := func(base string) (string, error) {
-		directory := filepath.Join(base, "transfers")
-		for _, name := range []string{base, directory} {
-			if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-				return "", err
-			}
-			info, err := regularOrDirectory(root, name)
-			if err != nil {
-				return "", err
-			}
-			if !info.IsDir() || !transferStageOwned(info) {
-				return "", fs.ErrPermission
-			}
-		}
-		if mountErr == nil {
-			if mount, err := transferMountID(root, directory); err != nil || mount != destinationMount {
-				return "", fs.ErrInvalid
-			}
-		}
-		stage := filepath.Join(directory, id)
-		if err := root.Mkdir(stage, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
-		}
-		info, err := regularOrDirectory(root, stage)
-		if err != nil {
-			return "", err
-		}
-		if !info.IsDir() || !transferStageOwned(info) {
-			return "", fs.ErrPermission
-		}
-		return stage, nil
-	}
-	stage, err := makeStage(base)
-	fallback := filepath.Join(parent, ".easy-deploy")
-	if err != nil && base != fallback {
-		return makeStage(fallback)
-	}
-	return stage, err
+	return createFileWorkspace(root, t.store.DataDir(), parent, "transfers", id, nil)
+}
+
+func (t *fileTransfers) removeStage(root *os.Root, stage string, discard bool) error {
+	return removeFileWorkspace(root, t.store.DataDir(), stage, discard)
 }
 
 func (t *fileTransfers) status(c *gin.Context, root *os.Root, _ string, f *fileTransfer) error {
@@ -403,6 +356,7 @@ func (t *fileTransfers) finish(c *gin.Context, root *os.Root, id string, f *file
 		return fs.ErrInvalid
 	}
 	if f.Done {
+		_ = t.removeStage(root, f.Stage, false)
 		return t.status(c, root, id, f)
 	}
 	payload := filepath.Join(f.Stage, "payload")
@@ -451,12 +405,12 @@ func (t *fileTransfers) finish(c *gin.Context, root *os.Root, id string, f *file
 	if err := t.save(c, id, f); err != nil {
 		return err
 	}
-	_ = root.Remove(f.Stage)
+	_ = t.removeStage(root, f.Stage, false)
 	return t.status(c, root, id, f)
 }
 func (t *fileTransfers) cancel(c *gin.Context, root *os.Root, id string, f *fileTransfer) error {
 	if f.Stage != "" {
-		if err := root.RemoveAll(f.Stage); err != nil {
+		if err := t.removeStage(root, f.Stage, true); err != nil {
 			return err
 		}
 	}

@@ -410,6 +410,24 @@
       @cancel="closePreview"
       @before-ok="saveOrDiscard"
     >
+      <template v-if="preview?.kind === 'text'" #footer>
+        <app-modal-footer>
+          <template #leading>
+            <a-tooltip content="用临时文件替换原文件，适用于没有写权限的文件。只读文件系统仍无法写入。">
+              <label class="inline-flex items-center gap-2">
+                <a-switch v-model="forceWrite" size="small" :disabled="saving || discardPrompt" />
+                强制写入
+              </label>
+            </a-tooltip>
+          </template>
+          <a-button :disabled="saving" @click="closePreview">
+            取消
+          </a-button>
+          <a-button type="primary" :status="discardPrompt ? 'danger' : undefined" :disabled="!dirty" :loading="saving" @click="saveOrDiscard">
+            {{ discardPrompt ? '放弃更改' : '保存' }}
+          </a-button>
+        </app-modal-footer>
+      </template>
       <template #title>
         <div class="flex min-w-0 items-center gap-1">
           <a-tooltip :content="openedName" content-class="wrap-anywhere">
@@ -624,6 +642,7 @@ const textLinesLoading = ref(false)
 const followTextEnd = ref(true)
 const text = ref('')
 const saving = ref(false)
+const forceWrite = ref(false)
 const discardPrompt = ref(false)
 let previewRequest: AbortController | undefined
 const dirty = computed(() => preview.value?.kind === 'text' && text.value !== preview.value.text)
@@ -1443,6 +1462,7 @@ async function openEntry(entry: FileEntry) {
   const request = new AbortController()
   previewRequest = request
   openedPath.value = location
+  forceWrite.value = false
   preview.value = undefined
   previewError.value = ''
   textLines.value = []
@@ -1534,7 +1554,12 @@ async function saveText() {
     const response = await checked(await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'save', text: text.value, version: current.version }),
+      body: JSON.stringify({
+        action: 'save',
+        text: text.value,
+        version: current.version,
+        forceWrite: forceWrite.value,
+      }),
     }))
     preview.value = { ...current, text: text.value, version: response.headers.get('X-File-Version') || current.version }
     Message.success('文件已保存')

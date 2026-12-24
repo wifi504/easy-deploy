@@ -39,6 +39,7 @@ const (
 
 var (
 	errFileConflict = errors.New("文件已变化或目标已存在")
+	errFileReadOnly = errors.New("当前文件没有写入权限，可开启强制写入后重试")
 	errFileType     = errors.New("此文件类型不支持该操作")
 	errFileSize     = errors.New("文件超过此操作允许的大小")
 	errLinkLoop     = errors.New("符号链接层级过多或存在循环")
@@ -470,7 +471,7 @@ func openRegularFile(root *os.Root, name string) (*os.File, fs.FileInfo, error) 
 	if !info.Mode().IsRegular() {
 		return nil, nil, errFileType
 	}
-	file, err := openManagedRegular(root, name)
+	file, err := openManagedRegular(root, name, os.O_RDONLY)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -717,6 +718,7 @@ func createManagedFile(root *os.Root, name string, source io.Reader) error {
 func (m *fileManager) changeManagedFile(c *gin.Context) {
 	var input struct {
 		Action, Destination, Text, Version string
+		ForceWrite                         bool `json:"forceWrite"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxEditableFile*6+8192)
 	if c.ContentType() != "application/json" || c.ShouldBindJSON(&input) != nil {
@@ -750,7 +752,7 @@ func (m *fileManager) changeManagedFile(c *gin.Context) {
 		err = createManagedFile(root, name, strings.NewReader(""))
 	case "save":
 		var version string
-		version, err = saveManagedText(root, name, input.Text, input.Version)
+		version, err = saveManagedText(root, name, input.Text, input.Version, input.ForceWrite)
 		if err == nil {
 			c.Header("X-File-Version", version)
 		}
@@ -1019,7 +1021,7 @@ func publishManagedPaste(ctx context.Context, root *os.Root, payload, source, pa
 	}
 }
 
-func saveManagedText(root *os.Root, name, text, version string) (string, error) {
+func saveManagedText(root *os.Root, name, text, version string, forceWrite bool) (string, error) {
 	file, original, err := openRegularFile(root, name)
 	if err != nil {
 		return "", err
@@ -1036,12 +1038,19 @@ func saveManagedText(root *os.Root, name, text, version string) (string, error) 
 	if fileVersion(data) != version {
 		return "", errFileConflict
 	}
+	previous := data
 	data = encodeManagedText(text, encoding)
 	if len(data) > maxEditableFile {
 		return "", errFileSize
 	}
 	if _, _, ok := managedText(data); !ok {
 		return "", errFileType
+	}
+	if !forceWrite {
+		if err := writeManagedTextInPlace(root, name, original, previous, data); err != nil {
+			return "", err
+		}
+		return fileVersion(data), nil
 	}
 	temporary := filepath.Join(filepath.Dir(name), ".easy-deploy-save-"+rand.Text())
 	replacement, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -1064,10 +1073,45 @@ func saveManagedText(root *os.Root, name, text, version string) (string, error) 
 	return fileVersion(data), nil
 }
 
+func writeManagedTextInPlace(root *os.Root, name string, original fs.FileInfo, previous, data []byte) (err error) {
+	file, err := openManagedRegular(root, name, os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	current, err := file.Stat()
+	if err != nil || !current.Mode().IsRegular() || !os.SameFile(original, current) ||
+		current.ModTime() != original.ModTime() || current.Size() != original.Size() {
+		return errFileConflict
+	}
+	if current.Mode().Perm()&0o222 == 0 {
+		return errFileReadOnly
+	}
+	pathInfo, err := regularOrDirectory(root, name)
+	if err != nil || !os.SameFile(current, pathInfo) {
+		return errFileConflict
+	}
+	written, err := file.WriteAt(data, 0)
+	if err == nil {
+		err = file.Truncate(int64(len(data)))
+	}
+	if err != nil && written > 0 {
+		if _, restoreErr := file.WriteAt(previous, 0); restoreErr != nil {
+			return errors.Join(err, restoreErr)
+		}
+		return errors.Join(err, file.Truncate(int64(len(previous))))
+	}
+	return err
+}
+
 func writeFileError(c *gin.Context, err error) {
-	status, message := http.StatusUnprocessableEntity, "文件操作失败。删除目录前需先清空目录。"
+	status, message := http.StatusUnprocessableEntity, "文件操作失败"
 	var maxBytes *http.MaxBytesError
 	switch {
+	case errors.Is(err, syscall.EROFS):
+		status, message = http.StatusForbidden, "当前文件系统为只读，无法写入"
+	case errors.Is(err, errFileReadOnly):
+		status, message = http.StatusForbidden, errFileReadOnly.Error()
 	case errors.Is(err, fs.ErrInvalid):
 		status, message = http.StatusBadRequest, "路径或请求无效"
 	case errors.Is(err, fs.ErrNotExist):

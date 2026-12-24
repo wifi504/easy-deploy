@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,68 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/wifi504/easy-deploy/backend/internal/auth"
 )
+
+func TestTransferCleanupPrunesEmptyTargetStage(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("暂存目录权限检查依赖 Linux")
+	}
+	base := t.TempDir()
+	data := filepath.Join(base, ".easy-deploy")
+	target := filepath.Join("disk", ".easy-deploy")
+	first := filepath.Join(target, "transfers", "first")
+	second := filepath.Join(target, "transfers", "second")
+	archive := filepath.Join(target, "archives", "active")
+	for _, name := range []string{data, filepath.Join(base, first), filepath.Join(base, second), filepath.Join(base, archive)} {
+		if err := os.MkdirAll(name, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := auth.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	transfers := &fileTransfers{store: store}
+	readme := filepath.Join(target, "README")
+	if err = root.WriteFile(readme, []byte(transferStageReadme), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = writeWorkspaceReadme(root, data, target); err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := root.ReadFile(readme); err != nil || string(contents) != fileWorkspaceReadme {
+		t.Fatalf("目标盘暂存目录应包含说明：%v", err)
+	}
+	if err = transfers.removeStage(root, first, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = root.Stat(second); err != nil {
+		t.Fatalf("其他传输暂存目录应保留：%v", err)
+	}
+	if _, err = root.Stat(readme); err != nil {
+		t.Fatalf("仍有上传任务时应保留说明：%v", err)
+	}
+	if err = transfers.removeStage(root, second, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = root.Stat(readme); err != nil {
+		t.Fatalf("仍有归档任务时应保留说明：%v", err)
+	}
+	if err = removeFileWorkspace(root, data, archive, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = root.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("目标盘上的空暂存目录应移除：%v", err)
+	}
+	if _, err = os.Stat(data); err != nil {
+		t.Fatalf("面板数据目录应保留：%v", err)
+	}
+}
 
 func TestTransferPacingAccountsForIOTime(t *testing.T) {
 	var schedule transferSchedule

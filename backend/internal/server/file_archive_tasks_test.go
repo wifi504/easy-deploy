@@ -13,6 +13,56 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/auth"
 )
 
+func TestArchiveWorkspaceFallsBackWithoutStagingInsideItsSource(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, dir := range []string{"source", "output"} {
+		if err = root.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := filepath.Join(root.Name(), "source", "panel-data")
+	if err = os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = root.WriteFile(".easy-deploy", []byte("占用挂载点根目录的暂存路径"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := createFileWorkspace(root, data, "output", "archives", "job", []string{"source"})
+	if expected := filepath.Join("output", ".easy-deploy", "archives", "job"); err != nil || stage != expected {
+		t.Fatalf("归档暂存路径应回退到输出目录：%q，%v", stage, err)
+	}
+	readme, err := root.ReadFile(filepath.Join("output", ".easy-deploy", "README"))
+	if err != nil || string(readme) != fileWorkspaceReadme {
+		t.Fatalf("回退目录缺少说明：%v", err)
+	}
+}
+
+func TestFileWorkspacePrefersPanelDataOnSameMount(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err = transferMountID(root, "."); err != nil {
+		t.Skip("当前环境无法核对挂载点")
+	}
+	const dataName = ".easy-deploy"
+	if err = root.Mkdir(dataName, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := createFileWorkspace(root, filepath.Join(root.Name(), dataName), ".", "archives", "job", nil)
+	if expected := filepath.Join(dataName, "archives", "job"); err != nil || stage != expected {
+		t.Fatalf("同挂载点应优先使用主数据目录：%q，%v", stage, err)
+	}
+	if _, err = root.Lstat(filepath.Join(dataName, "README")); !os.IsNotExist(err) {
+		t.Fatalf("主数据目录不应写入暂存说明：%v", err)
+	}
+}
+
 func TestArchiveVolumesFindFirstPart(t *testing.T) {
 	for _, tc := range []struct {
 		name, format string

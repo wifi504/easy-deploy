@@ -64,7 +64,7 @@ func applyManagedPermissions(ctx context.Context, root *os.Root, name, owner, gr
 	if recursive && !info.IsDir() {
 		return errors.New("只能对目录递归应用权限")
 	}
-	file, err := openManagedRegular(root, name)
+	file, err := openManagedRegular(root, name, os.O_RDONLY)
 	if err != nil {
 		return err
 	}

@@ -29,8 +29,8 @@ func renameManagedNoReplace(root *os.Root, source, target string) error {
 	return root.Rename(source, target)
 }
 
-func openManagedRegular(root *os.Root, name string) (*os.File, error) {
-	return root.Open(name)
+func openManagedRegular(root *os.Root, name string, flags int) (*os.File, error) {
+	return root.OpenFile(name, flags, 0)
 }
 
 func prepareManagedReplacement(_ *os.File, replacement *os.File, info fs.FileInfo, data []byte) error {
