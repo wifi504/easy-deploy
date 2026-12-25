@@ -26,9 +26,11 @@ for (const language of sourceLanguages) {
 const preferredExtensions: Record<string, string> = {
   '.h': 'c',
   '.m': 'objective-c',
+  '.md': 'markdown',
   '.pl': 'perl',
   '.pm': 'perl',
   '.ts': 'typescript',
+  '.txt': 'plaintext',
   '.conf': 'ini',
   '.cfg': 'ini',
   '.env': 'shell',
@@ -43,7 +45,6 @@ for (const [extension, id] of Object.entries(preferredExtensions)) {
     ...(extensions.get(extension) ?? []).filter(candidate => candidate !== id),
   ])
 }
-extensions.set('.md', ['markdown'])
 addAssociation(extensions, '.cfg', 'shell')
 addAssociation(extensions, '.conf', 'shell')
 
@@ -61,17 +62,20 @@ const detectionAliases: Record<string, string> = {
 export async function fileLanguage(path: string, text: string) {
   const filename = (path.split(/[\\/]/).at(-1) ?? '').toLowerCase()
   const extension = filename.match(/\..+$/)?.[0]
-  let candidates = filenames.get(filename)
-  if (filename.startsWith('dockerfile.'))
-    candidates = ['dockerfile']
-  else if (filename.startsWith('.env.'))
-    candidates = ['shell']
-  if (!candidates && extension) {
+  let candidates: string[] | undefined
+  if (extension) {
     for (let offset = 0; offset >= 0; offset = extension.indexOf('.', offset + 1)) {
       candidates = extensions.get(extension.slice(offset))
       if (candidates)
         break
     }
+  }
+  if (!candidates) {
+    candidates = filenames.get(filename)
+    if (filename.startsWith('dockerfile.'))
+      candidates = ['dockerfile']
+    else if (filename.startsWith('.env.'))
+      candidates = ['shell']
   }
   if (candidates?.length === 1)
     return candidates[0]!
@@ -89,6 +93,9 @@ export async function fileLanguage(path: string, text: string) {
   const hasShellBlock = /^[ \t]*if[ \t][^;\r\n]+;[ \t]*then[ \t]*(?:#.*)?$/m.test(sample)
     && /^[ \t]*fi[ \t]*(?:#.*)?$/m.test(sample)
   const signatures: [RegExp, string][] = [
+    [/^\[Adblock(?: Plus)?(?: [^\]\r\n]+)?\]/i, 'adblock-filter-list'],
+    [/\bvim:[ \t]*(?:set[ \t]+)?(?:ft|filetype)=help\b/, 'vim-help-file'],
+    [/^[ \t]*\(define_(?:insn(?:_and_split)?|expand|split|peephole2?|attr|mode_iterator|code_iterator)\b/m, 'gcc-machine-description'],
     [/^ {0,3}#{1,6}[ \t]+\S|\[[^\]\n]+\]\([^\n)]+\)/m, 'markdown'],
     [/^<!doctype\s+html\b|^<html[\s>]/i, 'html'],
     [/^<\?xml\b|^<(?:svg|TS)[\s>/]/i, 'xml'],
@@ -111,7 +118,7 @@ export async function fileLanguage(path: string, text: string) {
   if (signatureMatch)
     return signatureMatch
   const fallback = candidates?.[0] ?? 'plaintext'
-  if (sample.length < 24)
+  if (sample.length < 24 || (fallback === 'plaintext' && candidates?.length))
     return fallback
 
   try {
