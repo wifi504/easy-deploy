@@ -5,6 +5,9 @@ import CSSWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker'
 import HTMLWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker'
 import JSONWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 import TSWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker'
+import { registerAdditionalLanguages } from '@/utils/monacoLanguages'
+
+registerAdditionalLanguages(monaco)
 
 globalThis.MonacoEnvironment = {
   getWorker(_moduleId, label) {

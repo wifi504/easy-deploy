@@ -27,7 +27,7 @@
       </template>
     </a-dropdown>
   </teleport>
-  <app-modal :visible="!!selected" title="任务详情" @cancel="selectedId = ''">
+  <app-modal :visible="!!selected" title="任务详情" :expandable="!(selected?.state === 'trial' && selected.deadline)" @cancel="selectedId = ''">
     <template #title>
       <div v-if="selected" class="flex flex-wrap items-center justify-center gap-2">
         <span>任务详情</span>
@@ -103,11 +103,11 @@
           {{ isSSHTrial ? '请用新配置建立一个 SSH 连接并登录，再确认保留。立即回退可能中断现有 SSH 会话。' : '请确认面板仍可访问，并从另一终端验证新的 SSH 连接，再确认保留。' }}
         </a-alert>
       </section>
-      <section v-else aria-labelledby="task-log-heading">
+      <section v-else class="app-modal-expand" aria-labelledby="task-log-heading">
         <h2 id="task-log-heading" class="mt-0 mb-2 text-left text-sm font-semibold">
           运行日志
         </h2>
-        <log-viewer :key="selected.id" v-model:follow="followOutput" class="h-52 max-h-[45dvh]" :entries="entries" label="运行日志" empty-text="暂无输出" />
+        <log-viewer :key="selected.id" v-model:follow="followOutput" class="app-modal-expand h-52 max-h-[45dvh]" :entries="entries" label="运行日志" empty-text="暂无输出" />
       </section>
       <a-alert v-if="actionError" class="mt-3" type="error">
         {{ actionError }}

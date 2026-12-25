@@ -15,7 +15,8 @@ pnpm-debug.log*
 /backend/easy-deploy
 /backend/easy-deploy.exe
 /backend/internal/webembed/dist/*
-!/backend/internal/webembed/dist/.gitkeep
+/backend/internal/webembed/bundle/*
+!/backend/internal/webembed/bundle/.gitkeep
 /backend/internal/server/archive-tools/7zz
 /backend/internal/server/archive-tools/bwrap
 /backend/internal/server/archive-tools/7zip-license.txt

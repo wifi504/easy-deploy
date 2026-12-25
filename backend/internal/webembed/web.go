@@ -10,17 +10,13 @@ import (
 	"time"
 )
 
-//go:embed all:dist
+//go:embed all:bundle
 var embedded embed.FS
 
-func Handler() http.Handler {
-	dist, err := fs.Sub(embedded, "dist")
-	if err != nil {
-		return http.NotFoundHandler()
-	}
+func Handler(dist fs.FS) (http.Handler, error) {
 	index, err := fs.ReadFile(dist, "index.html")
 	if err != nil {
-		return http.NotFoundHandler()
+		return nil, err
 	}
 	files := http.FileServerFS(dist)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +28,7 @@ func Handler() http.Handler {
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(urlPath, "/"), "/")
 		if urlPath != "/" {
-			if !fs.ValidPath(name) || strings.HasPrefix(name, ".") {
+			if !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
 				http.NotFound(w, r)
 				return
 			}
@@ -48,5 +44,5 @@ func Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
-	})
+	}), nil
 }

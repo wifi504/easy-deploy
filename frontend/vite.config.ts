@@ -5,12 +5,14 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
+import * as linguist from 'linguist-languages'
 import { ArcoResolver } from 'unplugin-vue-components/resolvers'
 import Components from 'unplugin-vue-components/vite'
 import { defineConfig } from 'vite'
 
 const envFile = new URL('./.env.local', import.meta.url)
 const monacoLocale = '\0virtual:monaco-zh-cn'
+const languageMetadata = '\0virtual:language-metadata'
 const require = createRequire(import.meta.url)
 
 function devProxyOptions() {
@@ -48,6 +50,9 @@ export default defineConfig(({ command, isPreview }) => {
     ? devProxyOptions()
     : undefined
   return {
+    optimizeDeps: {
+      include: ['highlight.js', 'vscode-oniguruma', 'vscode-textmate'],
+    },
     server: {
       host: 'localhost',
       port: 5201,
@@ -64,6 +69,15 @@ export default defineConfig(({ command, isPreview }) => {
       },
     },
     plugins: [
+      {
+        name: 'language-metadata',
+        resolveId: id => id === 'virtual:language-metadata'
+          ? languageMetadata
+          : undefined,
+        load: id => id === languageMetadata
+          ? `export default ${JSON.stringify(Object.values(linguist))}`
+          : undefined,
+      },
       {
         name: 'monaco-zh-cn',
         resolveId: id => id === 'virtual:monaco-zh-cn'

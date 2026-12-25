@@ -10,10 +10,9 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/firewall"
 	"github.com/wifi504/easy-deploy/backend/internal/logging"
 	"github.com/wifi504/easy-deploy/backend/internal/management"
-	"github.com/wifi504/easy-deploy/backend/internal/webembed"
 )
 
-func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallManager *firewall.Manager) *gin.Engine {
+func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallManager *firewall.Manager, web http.Handler) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		if c.Request.TLS == nil {
@@ -50,6 +49,8 @@ func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallMana
 		}
 		c.Status(http.StatusNoContent)
 	})
-	router.NoRoute(gin.WrapH(webembed.Handler()))
+	if web != nil {
+		router.NoRoute(gin.WrapH(web))
+	}
 	return router
 }

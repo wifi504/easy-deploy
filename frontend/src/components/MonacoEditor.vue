@@ -1,6 +1,6 @@
 <template>
   <div class="w-full min-w-0 overflow-hidden rounded-md border border-solid border-divider bg-[var(--log-background)]" :aria-busy="loading">
-    <div class="relative min-w-0" :style="{ height }">
+    <div class="monaco-editor-surface relative min-h-0 min-w-0" :style="{ height }">
       <div ref="surface" class="h-full w-full" />
       <div v-if="loading || error" class="absolute inset-0 bg-[var(--log-background)] p-3">
         <card-skeleton v-if="loading" :widths="['50%', '85%', '63%', '75%']" />

@@ -1,73 +1,139 @@
-const fileLanguages: Record<string, string> = {
-  sh: 'shell',
-  bash: 'shell',
-  zsh: 'shell',
-  env: 'shell',
-  service: 'ini',
-  timer: 'ini',
-  socket: 'ini',
-  mount: 'ini',
-  ini: 'ini',
-  cfg: 'ini',
-  conf: 'ini',
-  toml: 'ini',
-  json: 'json',
-  jsonc: 'json',
-  yaml: 'yaml',
-  yml: 'yaml',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'javascript',
-  ts: 'typescript',
-  mts: 'typescript',
-  cts: 'typescript',
-  tsx: 'typescript',
-  html: 'html',
-  htm: 'html',
-  css: 'css',
-  scss: 'scss',
-  less: 'less',
-  xml: 'xml',
-  svg: 'xml',
-  md: 'markdown',
-  go: 'go',
-  py: 'python',
-  rb: 'ruby',
-  php: 'php',
-  sql: 'sql',
-  ps1: 'powershell',
-  rs: 'rust',
-  java: 'java',
-  c: 'c',
-  cpp: 'cpp',
+import { sourceLanguages } from '@/utils/sourceLanguages'
+
+const extensions = new Map<string, string[]>()
+const filenames = new Map<string, string[]>()
+const interpreters = new Map<string, string[]>()
+
+function addAssociation(index: Map<string, string[]>, name: string, id: string) {
+  const key = name.toLowerCase()
+  const existing = index.get(key)
+  if (!existing)
+    index.set(key, [id])
+  else if (!existing.includes(id))
+    existing.push(id)
 }
 
-export function fileLanguage(name: string, text = '') {
-  const filename = (name.split(/[\\/]/).at(-1) ?? '').toLowerCase()
-  if (filename === 'dockerfile' || filename.startsWith('dockerfile.'))
-    return 'dockerfile'
-  if (filename.startsWith('.env.'))
-    return 'shell'
-  const extension = filename.includes('.')
-    ? filename.split('.').at(-1) ?? ''
-    : ''
-  if (fileLanguages[extension])
-    return fileLanguages[extension]
+for (const language of sourceLanguages) {
+  const { id } = language
+  for (const extension of language.extensions ?? [])
+    addAssociation(extensions, extension, id)
+  for (const filename of language.filenames ?? [])
+    addAssociation(filenames, filename, id)
+  for (const interpreter of language.interpreters ?? [])
+    addAssociation(interpreters, interpreter, id)
+}
+
+const preferredExtensions: Record<string, string> = {
+  '.h': 'c',
+  '.m': 'objective-c',
+  '.pl': 'perl',
+  '.pm': 'perl',
+  '.ts': 'typescript',
+  '.conf': 'ini',
+  '.cfg': 'ini',
+  '.env': 'shell',
+  '.service': 'ini',
+  '.mount': 'ini',
+  '.timer': 'ini',
+  '.socket': 'ini',
+}
+for (const [extension, id] of Object.entries(preferredExtensions)) {
+  extensions.set(extension, [
+    id,
+    ...(extensions.get(extension) ?? []).filter(candidate => candidate !== id),
+  ])
+}
+extensions.set('.md', ['markdown'])
+addAssociation(extensions, '.cfg', 'shell')
+addAssociation(extensions, '.conf', 'shell')
+
+const detectionAliases: Record<string, string> = {
+  'shell': 'bash',
+  'html': 'xml',
+  'vue': 'xml',
+  'objective-c': 'objectivec',
+  'objective-cpp': 'objectivec',
+  'tsx': 'typescript',
+  'jsx': 'javascript',
+  'toml': 'ini',
+}
+
+export async function fileLanguage(path: string, text: string) {
+  const filename = (path.split(/[\\/]/).at(-1) ?? '').toLowerCase()
+  const extension = filename.match(/\..+$/)?.[0]
+  let candidates = filenames.get(filename)
+  if (filename.startsWith('dockerfile.'))
+    candidates = ['dockerfile']
+  else if (filename.startsWith('.env.'))
+    candidates = ['shell']
+  if (!candidates && extension) {
+    for (let offset = 0; offset >= 0; offset = extension.indexOf('.', offset + 1)) {
+      candidates = extensions.get(extension.slice(offset))
+      if (candidates)
+        break
+    }
+  }
+  if (candidates?.length === 1)
+    return candidates[0]!
 
   const sample = text.slice(0, 8192).trimStart()
   const shebang = sample.match(/^#![^\n]*/)?.[0] ?? ''
-  if (/\b(?:bash|sh|zsh|dash|ksh|fish)\b/.test(shebang))
-    return 'shell'
-  if (/\bpython(?:\d+(?:\.\d+)?)?\b/.test(shebang))
-    return 'python'
-  if (/\b(?:node|nodejs)\b/.test(shebang))
-    return 'javascript'
-  if (/^CONFIG_[A-Z0-9_]+=/m.test(sample) && /^# (?:CONFIG_\w+ is not set|.*Linux.*Kernel Configuration)/im.test(sample))
-    return 'ini'
-  if (/^<!doctype\s+html\b|^<html[\s>]/i.test(sample))
-    return 'html'
-  if (/^<\?xml\b/.test(sample))
-    return 'xml'
-  return 'plaintext'
+  const command = shebang
+    .replace(/^#!\s*(?:\S*\/)?env\s+(?:-S\s+)?|^#!\s*/, '')
+    .split(/\s+/, 1)[0]
+    ?.split('/')
+    .at(-1) ?? ''
+  const interpreterCandidates = interpreters.get(command)
+    ?? interpreters.get(command.replace(/\d+(?:\.\d+)*$/, ''))
+    ?? []
+  const hasShellBlock = /^[ \t]*if[ \t][^;\r\n]+;[ \t]*then[ \t]*(?:#.*)?$/m.test(sample)
+    && /^[ \t]*fi[ \t]*(?:#.*)?$/m.test(sample)
+  const signatures: [RegExp, string][] = [
+    [/^ {0,3}#{1,6}[ \t]+\S|\[[^\]\n]+\]\([^\n)]+\)/m, 'markdown'],
+    [/^<!doctype\s+html\b|^<html[\s>]/i, 'html'],
+    [/^<\?xml\b|^<(?:svg|TS)[\s>/]/i, 'xml'],
+    [/^\/\* XPM \*\//, 'x-pixmap'],
+    [/^\s*use\s+v6\b/m, 'raku'],
+    [/^\s*(?:@interface|@implementation|#import)\b/m, 'objective-c'],
+    [/^\s*(?:#include\s*<(?:iostream|vector|string)>|namespace\s+\w+|template\s*<)/m, 'cpp'],
+    [/^\s*(?:function\s+\[|classdef\s+\w+)/m, 'matlab'],
+    [/^\s*use\s+(?:strict|warnings)\s*;/m, 'perl'],
+    [/^# (?:CONFIG_\w+ is not set|.*Linux.*Kernel Configuration)/im, 'ini'],
+  ]
+  const ranked = [
+    ...interpreterCandidates,
+    ...(hasShellBlock
+      ? ['shell']
+      : []),
+    ...signatures.filter(([pattern]) => pattern.test(sample)).map(([, id]) => id),
+  ]
+  const signatureMatch = ranked.find(id => !candidates || candidates.includes(id))
+  if (signatureMatch)
+    return signatureMatch
+  const fallback = candidates?.[0] ?? 'plaintext'
+  if (sample.length < 24)
+    return fallback
+
+  try {
+    const { default: detector } = await import('highlight.js')
+    const byLanguage = new Map<string, string>()
+    for (const id of candidates ?? new Set(sourceLanguages.map(language => language.id))) {
+      const language = detectionAliases[id] ?? id
+      if (detector.getLanguage(language) && !byLanguage.has(language))
+        byLanguage.set(language, id)
+    }
+    if (byLanguage.size === 0)
+      return fallback
+    const result = detector.highlightAuto(sample, [
+      ...byLanguage.keys(),
+    ])
+    const match = result.language && byLanguage.get(result.language)
+    const lead = result.relevance - (result.secondBest?.relevance ?? 0)
+    return match && result.relevance >= 4 && lead >= 2
+      ? match
+      : fallback
+  }
+  catch {
+    return fallback
+  }
 }

@@ -416,7 +416,8 @@
     </app-modal>
 
     <app-modal
-      :visible="!!openedPath"
+      :visible="previewVisible"
+      :expandable="preview?.kind === 'text' || preview?.kind === 'text-lines'"
       width="min(64rem, 94vw)"
       :footer="preview?.kind === 'text'"
       :ok-text="discardPrompt ? '放弃更改' : '保存'"
@@ -424,6 +425,7 @@
       :ok-loading="saving"
       :mask-closable="false"
       @cancel="closePreview"
+      @close="clearClosedPreview"
       @before-ok="saveOrDiscard"
     >
       <template v-if="preview?.kind === 'text'" #footer>
@@ -463,12 +465,12 @@
         <a-alert v-if="discardPrompt || previewError" class="mb-3" :type="discardPrompt ? 'warning' : 'error'">
           {{ discardPrompt ? '文件有未保存的更改。点击「放弃更改」关闭，或点击取消返回编辑。' : previewError }}
         </a-alert>
-        <monaco-editor v-model="text" :language="language" :disabled="saving" :label="`编辑 ${openedPath}`" :initial-find="previewFind" height="min(34rem, 66dvh)" @save="saveText" />
+        <monaco-editor v-model="text" class="app-modal-expand" :language="language" :disabled="saving" :label="`编辑 ${openedPath}`" :initial-find="previewFind" height="min(34rem, 66dvh)" @save="saveText" />
       </template>
       <log-viewer
         v-else-if="preview?.kind === 'text-lines' && !previewError"
         v-model:follow="followTextEnd"
-        class="h-[min(34rem,66dvh)]"
+        class="app-modal-expand h-[min(34rem,66dvh)]"
         :entries="textLines"
         :label="openedName"
         empty-text="无文本内容"
@@ -507,7 +509,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTempl
 import { useRoute, useRouter } from 'vue-router'
 import FileSearchHistoryDrawer from '@/components/FileSearchHistoryDrawer.vue'
 import { archiveFormat } from '@/utils/fileArchives'
-import { fileLanguage } from '@/utils/fileLanguage'
 import { useManagementPage } from '@/utils/managementPage'
 
 type EntryKind = 'directory' | 'file' | 'symlink' | 'special'
@@ -649,6 +650,7 @@ const destination = ref('')
 const busy = ref(false)
 const actionError = ref('')
 const openedPath = ref('')
+const previewVisible = ref(false)
 const previewFind = ref<{ keywords: string[], matchCase: boolean }>()
 const openedName = computed(() => openedPath.value.slice(openedPath.value.lastIndexOf('/') + 1))
 const preview = ref<Preview>()
@@ -665,9 +667,7 @@ const forceWrite = ref(false)
 const discardPrompt = ref(false)
 let previewRequest: AbortController | undefined
 const dirty = computed(() => preview.value?.kind === 'text' && text.value !== preview.value.text)
-const language = computed(() => fileLanguage(openedPath.value, preview.value?.kind === 'text'
-  ? preview.value.text
-  : ''))
+const language = ref('plaintext')
 const mediaURL = computed(() => fileURL('content', openedPath.value, { preview: 'true' }))
 
 watch([
@@ -1519,6 +1519,7 @@ async function openFilePreview(location: string, find?: { keywords: string[], ma
   const request = new AbortController()
   previewRequest = request
   openedPath.value = location
+  previewVisible.value = true
   previewFind.value = find
   forceWrite.value = false
   preview.value = undefined
@@ -1533,6 +1534,11 @@ async function openFilePreview(location: string, find?: { keywords: string[], ma
   try {
     const response = await checked(await fetch(fileURL('inspect', location), { signal: request.signal }))
     const next = await response.json() as Preview
+    const detectedLanguage = next.kind === 'text'
+      ? await import('@/utils/fileLanguage')
+          .then(({ fileLanguage }) => fileLanguage(location, next.text))
+          .catch(() => 'plaintext')
+      : 'plaintext'
     if (next.kind === 'text-lines') {
       const page = await readTextLines(location, request.signal)
       if (!request.signal.aborted) {
@@ -1541,6 +1547,7 @@ async function openFilePreview(location: string, find?: { keywords: string[], ma
       }
     }
     if (!request.signal.aborted) {
+      language.value = detectedLanguage
       preview.value = next
       if (next.kind === 'text')
         text.value = next.text
@@ -1590,13 +1597,19 @@ async function loadOlderTextLines() {
 }
 
 function closePreview() {
-  if (saving.value)
+  if (!previewVisible.value || saving.value)
     return
   if (dirty.value) {
     discardPrompt.value = !discardPrompt.value
     return
   }
   previewRequest?.abort()
+  previewVisible.value = false
+}
+
+function clearClosedPreview() {
+  if (previewVisible.value)
+    return
   openedPath.value = ''
   preview.value = undefined
 }

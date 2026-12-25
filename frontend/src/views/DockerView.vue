@@ -549,16 +549,16 @@
       {{ packageError }}
     </a-alert>
   </app-modal>
-  <app-modal v-model:visible="detailOpen" title="Docker 资源详情" :footer="false">
+  <app-modal v-model:visible="detailOpen" title="Docker 资源详情" :footer="false" expandable>
     <a-spin :loading="detailLoading" class="w-full">
       <a-alert v-if="detailError" type="error">
         {{ detailError }}
       </a-alert>
-      <monaco-editor v-else-if="detailOpen && detail" :model-value="detail" language="json" label="Docker 资源详情" readonly />
+      <monaco-editor v-else-if="detailOpen && detail" class="app-modal-expand" :model-value="detail" language="json" label="Docker 资源详情" readonly />
     </a-spin>
   </app-modal>
-  <app-modal v-model:visible="rawConfigOpen" title="容器配置 JSON" :footer="false" width="min(56rem, 94vw)">
-    <monaco-editor v-if="rawConfigOpen" :model-value="detail" language="json" label="容器配置 JSON" readonly height="min(34rem, 65dvh)" />
+  <app-modal v-model:visible="rawConfigOpen" title="容器配置 JSON" :footer="false" width="min(56rem, 94vw)" expandable>
+    <monaco-editor v-if="rawConfigOpen" class="app-modal-expand" :model-value="detail" language="json" label="容器配置 JSON" readonly height="min(34rem, 65dvh)" />
   </app-modal>
 </template>
 

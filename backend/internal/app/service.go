@@ -15,6 +15,7 @@ import (
 	"github.com/wifi504/easy-deploy/backend/internal/management"
 	"github.com/wifi504/easy-deploy/backend/internal/server"
 	"github.com/wifi504/easy-deploy/backend/internal/version"
+	"github.com/wifi504/easy-deploy/backend/internal/webembed"
 	"github.com/wifi504/logo"
 )
 
@@ -35,6 +36,13 @@ func Serve() int {
 		return 1
 	}
 	defer logo.Close()
+
+	web, closeWeb, err := webembed.Prepare(dataDir)
+	if err != nil {
+		logging.AppServer.Error("无法准备前端资源：%v", err)
+		return 1
+	}
+	defer closeWeb()
 
 	store, err := auth.Open(dataDir)
 	if err != nil {
@@ -88,7 +96,7 @@ func Serve() int {
 	}()
 	httpServer := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Server.Port),
-		Handler:           server.NewRouter(store, policy, firewallManager),
+		Handler:           server.NewRouter(store, policy, firewallManager, web),
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: time.Duration(cfg.Server.ReadHeaderTimeoutSeconds) * time.Second,
 	}

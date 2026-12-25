@@ -430,7 +430,7 @@
         </a-alert>
       </template>
     </a-card>
-    <app-modal v-if="smartDevice" :visible="true" :title="`SMART 信息 · ${smartDevice.path}`" width="min(60rem, 94vw)" @cancel="smartDevice = undefined">
+    <app-modal v-if="smartDevice" :visible="true" :title="`SMART 信息 · ${smartDevice.path}`" width="min(60rem, 94vw)" expandable @cancel="smartDevice = undefined">
       <a-spin v-if="smartLoading" />
       <a-alert v-else-if="smartError" type="error">
         {{ smartError }}
@@ -449,7 +449,7 @@
         <a-alert v-if="smart.diagnostic" class="mb-3" type="info">
           {{ smart.diagnostic }}
         </a-alert>
-        <log-viewer v-if="smartEntries.length" :entries="smartEntries" class="h-[55dvh]" label="完整 SMART 报告" />
+        <log-viewer v-if="smartEntries.length" :entries="smartEntries" class="app-modal-expand h-[55dvh]" label="完整 SMART 报告" />
       </template>
       <template #footer>
         <app-modal-footer>

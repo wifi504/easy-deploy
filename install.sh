@@ -19,6 +19,11 @@ download_pids=()
 
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 
+clear_web_cache() {
+    [[ ! -L $data_dir ]] || return 1
+    rm -rf -- "$data_dir/web"
+}
+
 github_url() {
     if [[ -n $github_proxy ]]; then
         printf '%s/%s\n' "${github_proxy%/}" "$1"
@@ -84,6 +89,7 @@ recover_transaction() {
             if [[ -f $unit ]]; then
                 systemctl daemon-reload && systemctl disable --now "$service" || return 1
             fi
+            clear_web_cache || return 1
             rm -f -- "$unit" "$binary" && systemctl daemon-reload || return 1
             if [[ -f $transaction_dir/restore-config ]]; then
                 if [[ -f $transaction_dir/config.previous ]]; then
@@ -94,7 +100,7 @@ recover_transaction() {
             fi ;;
         update-active|update-inactive)
             [[ -f $transaction_dir/previous ]] || return 1
-            systemctl stop "$service" && replace_binary "$transaction_dir/previous" || return 1
+            systemctl stop "$service" && clear_web_cache && replace_binary "$transaction_dir/previous" || return 1
             if [[ $state == update-active ]]; then
                 systemctl reset-failed "$service" >/dev/null 2>&1 || true
                 systemctl start "$service" && systemctl is-active --quiet "$service" || return 1
@@ -661,6 +667,12 @@ WantedBy=multi-user.target
 EOF
     port_available "$install_port" || fail "端口 $install_port 已被占用，请重新选择。"
     begin_transaction install "$write_config" || fail '无法记录安装事务。'
+    local load_state
+    load_state=$(systemctl show --property=LoadState --value "$service") || fail '无法检查服务状态。'
+    if [[ $load_state != not-found ]]; then
+        systemctl stop "$service" || fail '无法停止服务。'
+    fi
+    clear_web_cache || fail '无法清理前端缓存。'
     if (( write_config )); then
         write_install_config "$work_dir/config.yaml" || fail '无法写入用户配置。'
     fi
@@ -741,9 +753,11 @@ update_service() {
     [[ $candidate_version == "$target" ]] || fail '制品的内嵌版本和发布标签不一致。'
     if systemctl is-active --quiet "$service"; then state=update-active; fi
     begin_transaction "$state" || fail '无法备份当前程序或记录更新事务。'
+    systemctl stop "$service" || fail '无法停止服务。'
+    clear_web_cache || fail '无法清理前端缓存。'
     replace_binary "$work_dir/candidate" || fail '无法替换程序。'
     if [[ $state == update-active ]]; then
-        systemctl restart "$service" && address=$(wait_for_https) || fail '新版未通过服务就绪检查。'
+        systemctl start "$service" && address=$(wait_for_https) || fail '新版未通过服务就绪检查。'
         finish_transaction || fail '无法完成更新事务。'
         show_running_result '更新完成'
     else
@@ -756,6 +770,7 @@ uninstall_service() {
     box '确认卸载' "将移除：$unit" "将移除：$binary" "默认保留数据：$data_dir"
     confirm '卸载 Easy Deploy？' || return 0
     systemctl disable --now "$service" || fail '无法停止并禁用服务。'
+    clear_web_cache || fail '无法清理前端缓存。'
     rm -f -- "$unit" "$binary"
     systemctl daemon-reload || fail '文件已移除，但 systemd 重载失败。'
     if [[ -d $data_dir ]] && confirm '同时删除运行数据？'; then

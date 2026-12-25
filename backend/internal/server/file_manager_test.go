@@ -320,7 +320,11 @@ func TestManagedFileHTTPPreviewAndSave(t *testing.T) {
 	dir := t.TempDir()
 	m := &fileManager{base: dir}
 	video := append([]byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"), []byte("example")...)
-	for name, data := range map[string][]byte{"video.bin": video, "settings.bin": []byte("name: before\n")} {
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)
+	for name, data := range map[string][]byte{
+		"video.mp4": video, "video.bin": video, "settings.bin": []byte("name: before\n"),
+		"drawing.SVG": svg, "drawing.svg1": svg, "drawing.png": svg,
+	} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o640); err != nil {
 			t.Fatal(err)
 		}
@@ -330,12 +334,23 @@ func TestManagedFileHTTPPreviewAndSave(t *testing.T) {
 	router.GET("/content", m.serveManagedFile)
 	router.POST("/change", m.changeManagedFile)
 
-	rangeRequest := httptest.NewRequest(http.MethodGet, "/content?path=/video.bin&preview=true", nil)
+	rangeRequest := httptest.NewRequest(http.MethodGet, "/content?path=/video.mp4&preview=true", nil)
 	rangeRequest.Header.Set("Range", "bytes=4-7")
 	rangeResponse := httptest.NewRecorder()
 	router.ServeHTTP(rangeResponse, rangeRequest)
 	if rangeResponse.Code != http.StatusPartialContent || rangeResponse.Header().Get("Content-Type") != "video/mp4" || rangeResponse.Body.String() != "ftyp" {
 		t.Fatalf("video preview: status=%d, headers=%v, data=%q", rangeResponse.Code, rangeResponse.Header(), rangeResponse.Body.String())
+	}
+
+	for path, want := range map[string]string{
+		"video.bin": "binary", "drawing.SVG": "image", "drawing.svg1": "text", "drawing.png": "text",
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/inspect?path=/"+path, nil))
+		var result struct{ Kind string }
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != http.StatusOK || result.Kind != want {
+			t.Fatalf("inspect %s: %d %s; want %s", path, response.Code, response.Body.String(), want)
+		}
 	}
 
 	inspect := httptest.NewRecorder()

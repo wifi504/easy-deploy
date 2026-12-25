@@ -19,7 +19,7 @@ func TestHostAdminNeedsTLSAndUsesCodeOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(store, nil, nil)
+	router := NewRouter(store, nil, nil, nil)
 	payload := `{"username":"local-admin","password":"local-only-test-password","code":"` + code + `"}`
 	call := func(address, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, address, strings.NewReader(body))

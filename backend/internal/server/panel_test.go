@@ -29,7 +29,7 @@ func TestPanelUserLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouter(store, nil, nil)
+	router := NewRouter(store, nil, nil, nil)
 	call := func(method, path, body, session string, want int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(method, "https://example.test/api/v1/"+path, strings.NewReader(body))

@@ -226,14 +226,14 @@
         </log-viewer>
       </div>
     </app-drawer>
-    <app-modal v-model:visible="unitFilesVisible" width="56rem" title="单元文件" :footer="false">
+    <app-modal v-model:visible="unitFilesVisible" width="56rem" title="单元文件" :footer="false" expandable>
       <a-skeleton v-if="unitFilesLoading" animation>
         <a-skeleton-line :rows="8" />
       </a-skeleton>
       <a-alert v-else-if="unitFilesError" type="error">
         {{ unitFilesError }}
       </a-alert>
-      <monaco-editor v-else-if="unitFilesVisible" :model-value="unitFilesContent" language="ini" label="系统服务单元文件" readonly height="min(34rem, 65dvh)" />
+      <monaco-editor v-else-if="unitFilesVisible" class="app-modal-expand" :model-value="unitFilesContent" language="ini" label="系统服务单元文件" readonly height="min(34rem, 65dvh)" />
     </app-modal>
     <app-modal :visible="Boolean(pending)" :title="actionLabel" :ok-text="actionLabel" :ok-loading="applying" :mask-closable="false" @cancel="cancelAction" @ok="apply">
       <p class="mt-0">

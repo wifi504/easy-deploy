@@ -63,7 +63,7 @@
       </ul>
     </a-spin>
 
-    <app-modal v-model:visible="editor" :width="isScript ? '56rem' : undefined" :title="editorTitle" :footer="canEdit || Boolean(editing?.editable || editing?.managed)" :mask-closable="false" :on-before-ok="save">
+    <app-modal v-model:visible="editor" :width="isScript ? '56rem' : undefined" :title="editorTitle" :footer="canEdit || Boolean(editing?.editable || editing?.managed)" :mask-closable="false" :on-before-ok="save" expandable>
       <a-spin :loading="reading" class="w-full">
         <a-form :model="draft" layout="vertical">
           <a-form-item :label="isScript ? '脚本名称' : '提示名称'" :required="canEdit">
@@ -155,7 +155,7 @@
       </a-alert>
     </app-modal>
 
-    <app-modal v-model:visible="previewOpen" width="56rem" title="MOTD 预览" :footer="false">
+    <app-modal v-model:visible="previewOpen" width="56rem" title="MOTD 预览" :footer="false" expandable>
       <div v-if="state?.dynamic" class="mb-3 flex justify-end">
         <a-button v-if="state?.dynamic" size="small" :loading="previewLoading" @click="loadPreview">
           <template #icon>

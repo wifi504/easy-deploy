@@ -52,8 +52,9 @@ jobs:
         if: hashFiles('frontend/package.json') != ''
         run: |
           test -f frontend/dist/index.html
-          mkdir -p backend/internal/webembed/dist
-          cp -a frontend/dist/. backend/internal/webembed/dist/
+          mkdir -p backend/internal/webembed/bundle
+          tar -C frontend/dist -czf backend/internal/webembed/bundle/web.tar.gz .
+          sha256sum backend/internal/webembed/bundle/web.tar.gz | cut -d ' ' -f 1 > backend/internal/webembed/bundle/web.version
       - name: 安装静态 SMART 工具构建依赖
         run: |
           sudo apt-get update

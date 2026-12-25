@@ -29,7 +29,7 @@
       </li>
     </ul>
   </a-card>
-  <app-modal v-model:visible="editorOpen" title="编排配置" :ok-loading="saving" @before-ok="save" @cancel="formError = ''">
+  <app-modal v-model:visible="editorOpen" title="编排配置" :ok-loading="saving" expandable @before-ok="save" @cancel="formError = ''">
     <a-form :model="{ name, content }" layout="vertical">
       <a-form-item label="项目名称" required>
         <a-input v-model="name" :readonly="!!existing" />

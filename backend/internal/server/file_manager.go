@@ -588,13 +588,28 @@ func mediaContentType(head []byte) string {
 	return ""
 }
 
-func readMediaHeader(file *os.File) (string, error) {
+var previewMediaTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jpe": "image/jpeg",
+	".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".ico": "image/x-icon",
+	".avif": "image/avif", ".svg": "image/svg+xml",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm",
+	".mov": "video/quicktime", ".ogv": "video/ogg", ".ogg": "video/ogg",
+}
+
+func readMediaHeader(file *os.File, name string) (string, error) {
+	expected := previewMediaTypes[strings.ToLower(filepath.Ext(name))]
+	if expected == "" {
+		return "", nil
+	}
 	header := make([]byte, 4096)
 	n, err := file.ReadAt(header, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
-	return mediaContentType(header[:n]), nil
+	if mediaContentType(header[:n]) == expected {
+		return expected, nil
+	}
+	return "", nil
 }
 
 func fileVersion(data []byte) string {
@@ -614,7 +629,7 @@ func (m *fileManager) inspectManagedFile(c *gin.Context) {
 		return
 	}
 	defer file.Close()
-	contentType, err := readMediaHeader(file)
+	contentType, err := readMediaHeader(file, name)
 	if err != nil {
 		writeFileError(c, err)
 		return
@@ -658,7 +673,7 @@ func (m *fileManager) serveManagedFile(c *gin.Context) {
 	defer file.Close()
 	contentType, disposition := "application/octet-stream", "attachment"
 	if c.Query("preview") == "true" {
-		contentType, err = readMediaHeader(file)
+		contentType, err = readMediaHeader(file, name)
 		if err != nil || contentType == "" {
 			writeFileError(c, errFileType)
 			return
