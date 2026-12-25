@@ -80,7 +80,7 @@ func (s *Store) RunTasks(ctx context.Context, handlers map[string]TaskHandler) e
 func (s *Store) executeTask(ctx context.Context, task *BackgroundTask, handler TaskHandler) error {
 	taskCtx, stopTask := context.WithCancelCause(ctx)
 	var cancelWatch chan struct{}
-	if task.Kind == "docker-image-pull" || task.Kind == "file-archive" {
+	if task.Kind == "docker-image-pull" || task.Kind == "file-archive" || task.Kind == "file-search" {
 		cancelWatch = make(chan struct{})
 		go func() {
 			defer close(cancelWatch)

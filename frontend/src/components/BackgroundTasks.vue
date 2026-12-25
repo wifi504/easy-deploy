@@ -11,16 +11,18 @@
       </a-button>
       <template #content>
         <a-doption v-if="loadError" disabled>
-          {{ loadError }}
+          <span class="block max-w-[min(26rem,calc(100vw-2rem))] truncate">{{ loadError }}</span>
         </a-doption>
         <a-doption v-else-if="!tasks.length" disabled>
           暂无后台任务
         </a-doption>
         <a-doption v-for="task in tasks" :key="task.id" @click="openTask(task.id)">
-          <span class="mr-3">{{ task.title }}</span>
-          <a-tag size="small">
-            {{ labels[task.state] }}
-          </a-tag>
+          <div class="flex max-w-[min(26rem,calc(100vw-2rem))] items-center gap-3">
+            <span class="min-w-0 flex-1 truncate">{{ task.title }}</span>
+            <a-tag class="shrink-0" size="small">
+              {{ labels[task.state] }}
+            </a-tag>
+          </div>
         </a-doption>
       </template>
     </a-dropdown>
@@ -113,13 +115,13 @@
     </template>
     <template #footer>
       <a-popconfirm
-        v-if="selected?.kind === 'file-archive' && selected.state === 'running'"
-        content="确认发送 Ctrl+C 中断归档？本次生成的临时文件将被清理。"
+        v-if="(selected?.kind === 'file-archive' || selected?.kind === 'file-search') && selected.state === 'running'"
+        :content="selected.kind === 'file-search' ? '确认中断搜索？已经找到的结果会保留。' : '确认发送 Ctrl+C 中断归档？本次生成的临时文件将被清理。'"
         type="warning"
         @ok="cancelTask"
       >
         <a-button status="warning" :loading="acknowledging">
-          中断（Ctrl+C）
+          {{ selected.kind === 'file-search' ? '中断搜索' : '中断（Ctrl+C）' }}
         </a-button>
       </a-popconfirm>
       <a-button v-if="selected?.state === 'queued' || (selected?.state === 'running' && selected.kind === 'docker-image-pull')" status="warning" :loading="acknowledging" @click="cancelTask">
@@ -307,6 +309,8 @@ async function refresh() {
           window.dispatchEvent(new CustomEvent('easy-deploy:docker-updated', { detail: task.kind }))
         if ((task.kind === 'file-force-delete' || task.kind === 'file-batch' || task.kind === 'file-archive') && isFinished(task) && (!previousTask || justFinished))
           window.dispatchEvent(new Event('easy-deploy:files-updated'))
+        if (task.kind === 'file-search' && isFinished(task) && (!previousTask || justFinished))
+          window.dispatchEvent(new Event('easy-deploy:search-reports-updated'))
       }
     }
   }

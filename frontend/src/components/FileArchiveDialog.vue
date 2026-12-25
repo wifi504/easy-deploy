@@ -50,6 +50,9 @@
       <a-alert v-if="unavailable" type="warning">
         {{ unavailable }}
       </a-alert>
+      <a-form-item v-if="capabilities.canLimitMemory" label="内存上限（MiB）">
+        <a-input-number v-model="memoryMiB" :min="1" :max="1048576" :precision="0" :disabled="saving" placeholder="留空不限" class="w-full" />
+      </a-form-item>
     </a-form>
     <a-alert v-if="error" class="mt-2" type="error">
       {{ error }}
@@ -66,6 +69,7 @@ import { archiveBaseName, archiveFormat, archiveFormats } from '@/utils/fileArch
 interface ArchiveCapabilities {
   totalCores: number
   canLimitCPU: boolean
+  canLimitMemory: boolean
   compress: Record<ArchiveFormat, string>
   extract: Record<string, string>
 }
@@ -83,6 +87,7 @@ const format = ref<ArchiveFormat>('zip')
 const volumeMiB = ref<number>()
 const password = ref('')
 const cpuPercent = ref(50)
+const memoryMiB = ref<number>()
 const capabilities = ref<ArchiveCapabilities>()
 const loading = ref(true)
 const saving = ref(false)
@@ -152,6 +157,7 @@ async function submit() {
         format: format.value,
         volumeMiB: volumeMiB.value || 0,
         cpuPercent: cpuPercent.value,
+        memoryMiB: memoryMiB.value ?? 0,
         password: supportsPassword.value ? password.value : '',
       }),
     })

@@ -31,7 +31,7 @@
 <script setup lang="ts">
 import type { editor } from 'monaco-editor'
 import { Message } from '@arco-design/web-vue'
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<{
   height?: string
   readonly?: boolean
   disabled?: boolean
+  initialFind?: { keywords: string[], matchCase: boolean }
 }>(), {
   language: 'plaintext',
   label: '文本编辑器',
@@ -180,6 +181,47 @@ onMounted(async () => {
       attributes: true,
       attributeFilter: ['arco-theme'],
     })
+    const find = props.initialFind
+    if (find?.keywords.length) {
+      loading.value = false
+      await nextTick()
+      if (!active)
+        return
+      const isRegex = find.keywords.length > 1
+      const searchString = isRegex
+        ? find.keywords.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+        : find.keywords[0]
+      if (!searchString)
+        return
+      const firstMatch = model.findMatches(searchString, false, isRegex, find.matchCase, null, false, 1)[0]
+      const seedSearchStringFromSelection = instance.getOption(monaco.editor.EditorOption.find).seedSearchStringFromSelection
+      instance.updateOptions({
+        find: { seedSearchStringFromSelection: 'never' },
+      })
+      try {
+        if (firstMatch) {
+          instance.setPosition(firstMatch.range.getStartPosition())
+        }
+        await instance.getAction('editor.actions.findWithArgs')?.run({
+          searchString,
+          isRegex,
+          isCaseSensitive: find.matchCase,
+          matchWholeWord: false,
+          findInSelection: false,
+        })
+        if (active && firstMatch) {
+          instance.setSelection(firstMatch.range)
+          instance.revealRangeInCenter(firstMatch.range)
+        }
+      }
+      finally {
+        if (active) {
+          instance.updateOptions({
+            find: { seedSearchStringFromSelection },
+          })
+        }
+      }
+    }
   }
   catch {
     error.value = true

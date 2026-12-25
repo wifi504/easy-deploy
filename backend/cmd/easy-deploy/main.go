@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/wifi504/easy-deploy/backend/internal/app"
+	"github.com/wifi504/easy-deploy/backend/internal/server"
 	"github.com/wifi504/easy-deploy/backend/internal/version"
 	"github.com/wifi504/logo"
 )
@@ -28,6 +29,11 @@ func main() {
 
 func runCommand(args []string, output io.Writer) error {
 	switch args[0] {
+	case "file-search-worker":
+		if len(args) != 1 {
+			return errors.New("文件搜索进程不接受额外参数")
+		}
+		return server.RunFileSearchWorker(os.Stdin, output)
 	case "version":
 		if len(args) != 1 {
 			return errors.New("用法：easy-deploy version")

@@ -184,7 +184,16 @@ func TestDockerMaintenanceTasksAreExclusive(t *testing.T) {
 	}
 }
 
-func TestArchiveCancellationKeepsProcessOutput(t *testing.T) {
+func TestResourceTaskCancellationKeepsOutput(t *testing.T) {
+	for _, kind := range []string{"file-archive", "file-search"} {
+		t.Run(kind, func(t *testing.T) {
+			testResourceTaskCancellation(t, kind)
+		})
+	}
+}
+
+func testResourceTaskCancellation(t *testing.T, kind string) {
+	t.Helper()
 	store, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +203,7 @@ func TestArchiveCancellationKeepsProcessOutput(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx, `INSERT INTO users(id, username, password_hash) VALUES (1, 'fixture', 'fixture'), (2, 'other', 'fixture')`); err != nil {
 		t.Fatal(err)
 	}
-	id, err := store.EnqueueTask(ctx, 1, "file-archive", "归档", "")
+	id, err := store.EnqueueTask(ctx, 1, kind, "文件任务", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,9 +215,9 @@ func TestArchiveCancellationKeepsProcessOutput(t *testing.T) {
 		t.Fatalf("其他用户不应能中断任务：%t，%v", ok, err)
 	}
 	if ok, err := store.RequestTaskCancellation(ctx, 1, id); !ok || err != nil {
-		t.Fatalf("中断归档：%t，%v", ok, err)
+		t.Fatalf("中断文件任务：%t，%v", ok, err)
 	}
-	const output = "归档控制台输出\n收到 SIGINT"
+	const output = "任务输出\n收到中断"
 	if err := store.executeTask(ctx, task, func(ctx context.Context, _ BackgroundTask) (string, error) {
 		select {
 		case <-ctx.Done():
@@ -222,7 +231,7 @@ func TestArchiveCancellationKeepsProcessOutput(t *testing.T) {
 	}
 	finished, err := store.TaskForUser(ctx, 1, id)
 	if err != nil || finished == nil || finished.State != "cancelled" || finished.Output != output {
-		t.Fatalf("归档中断结果：%+v，%v", finished, err)
+		t.Fatalf("任务中断结果：%+v，%v", finished, err)
 	}
 }
 

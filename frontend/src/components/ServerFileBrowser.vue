@@ -4,12 +4,20 @@
       <h1 class="m-0 text-2xl font-semibold">
         文件管理
       </h1>
-      <a-button :loading="loading" @click="refresh()">
-        <template #icon>
-          <icon-refresh />
-        </template>
-        刷新
-      </a-button>
+      <div class="flex items-center gap-2">
+        <a-button @click="searchDirectory = directory">
+          <template #icon>
+            <icon-search />
+          </template>
+          搜索
+        </a-button>
+        <a-button :loading="loading" @click="refresh()">
+          <template #icon>
+            <icon-refresh />
+          </template>
+          刷新
+        </a-button>
+      </div>
     </div>
     <a-card :title="isPicker ? '选择目标位置' : '服务器文件'">
       <template #extra>
@@ -253,6 +261,14 @@
       </responsive-management-list>
     </a-card>
 
+    <file-search-history-drawer
+      v-if="searchDirectory !== undefined"
+      :directory="searchDirectory"
+      @close="searchDirectory = undefined"
+      @open="openSearchResult"
+      @locate="locateSearchResult"
+      @copy="copyText($event, '已复制路径')"
+    />
     <file-archive-dialog
       v-if="archiveAction"
       :action="archiveAction.action"
@@ -447,7 +463,7 @@
         <a-alert v-if="discardPrompt || previewError" class="mb-3" :type="discardPrompt ? 'warning' : 'error'">
           {{ discardPrompt ? '文件有未保存的更改。点击「放弃更改」关闭，或点击取消返回编辑。' : previewError }}
         </a-alert>
-        <monaco-editor v-model="text" :language="language" :disabled="saving" :label="`编辑 ${openedPath}`" height="min(34rem, 66dvh)" @save="saveText" />
+        <monaco-editor v-model="text" :language="language" :disabled="saving" :label="`编辑 ${openedPath}`" :initial-find="previewFind" height="min(34rem, 66dvh)" @save="saveText" />
       </template>
       <log-viewer
         v-else-if="preview?.kind === 'text-lines' && !previewError"
@@ -486,9 +502,10 @@
 <script setup lang="ts">
 import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
 import { Message } from '@arco-design/web-vue'
-import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDown, IconFile, IconFolder, IconPaste, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
+import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDown, IconFile, IconFolder, IconPaste, IconPlus, IconRefresh, IconSearch } from '@arco-design/web-vue/es/icon'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FileSearchHistoryDrawer from '@/components/FileSearchHistoryDrawer.vue'
 import { archiveFormat } from '@/utils/fileArchives'
 import { fileLanguage } from '@/utils/fileLanguage'
 import { useManagementPage } from '@/utils/managementPage'
@@ -588,6 +605,7 @@ const routeDirectory = computed(() => typeof route.query.path === 'string'
   ? route.query.path
   : '/')
 const directory = computed(() => isPicker.value ? pickerDirectory.value : routeDirectory.value)
+const searchDirectory = ref<string>()
 const parentDirectory = computed(() => directory.value.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/')
 const focusedFile = computed(() => !isPicker.value && typeof route.query.focus === 'string'
   ? route.query.focus
@@ -631,6 +649,7 @@ const destination = ref('')
 const busy = ref(false)
 const actionError = ref('')
 const openedPath = ref('')
+const previewFind = ref<{ keywords: string[], matchCase: boolean }>()
 const openedName = computed(() => openedPath.value.slice(openedPath.value.lastIndexOf('/') + 1))
 const preview = ref<Preview>()
 const previewLoading = ref(false)
@@ -1458,10 +1477,49 @@ async function openEntry(entry: FileEntry) {
     openArchive('extract', entry)
     return
   }
+  await openFilePreview(location)
+}
+
+async function locateSearchResult(location: string) {
+  try {
+    const target = await resolvePath(location)
+    const query = resolvedPathQuery(target)
+    searchDirectory.value = undefined
+    if ('focus' in query && query.path === directory.value && query.focus === focusedFile.value) {
+      locateFocusedFile = true
+      await refresh(1)
+    }
+    else {
+      await router.push({ name: 'files', query })
+    }
+  }
+  catch (error) {
+    Message.error(message(error))
+  }
+}
+
+async function openSearchResult(location: string, keywords: string[], matchCase: boolean) {
+  try {
+    const target = await resolvePath(location)
+    if (target.directory) {
+      searchDirectory.value = undefined
+      navigate(target.path)
+    }
+    else {
+      await openFilePreview(target.path, { keywords, matchCase })
+    }
+  }
+  catch (error) {
+    Message.error(message(error))
+  }
+}
+
+async function openFilePreview(location: string, find?: { keywords: string[], matchCase: boolean }) {
   previewRequest?.abort()
   const request = new AbortController()
   previewRequest = request
   openedPath.value = location
+  previewFind.value = find
   forceWrite.value = false
   preview.value = undefined
   previewError.value = ''

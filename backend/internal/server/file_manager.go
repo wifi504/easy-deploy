@@ -76,6 +76,8 @@ func registerFileManager(api *gin.RouterGroup, store *auth.Store) {
 	group.POST("/batch-tasks", enqueueFileBatchTask(store))
 	group.GET("/archive-capabilities", serveArchiveCapabilities)
 	group.POST("/archive-tasks", enqueueArchiveTask(store))
+	group.POST("/search-tasks", enqueueFileSearch(store))
+	registerFileSearchReports(group, store)
 	group.PATCH("/permissions", manager.changeFilePermissions)
 	group.GET("/content", manager.serveManagedFile)
 	group.POST("/upload", func(c *gin.Context) {
@@ -836,6 +838,7 @@ func RegisterFileTaskHandlers(handlers map[string]auth.TaskHandler, store *auth.
 	handlers[fileDeleteTaskKind] = fileDeleteTaskHandler(string(filepath.Separator))
 	handlers[fileBatchTaskKind] = fileBatchTaskHandler(string(filepath.Separator))
 	handlers[fileArchiveTaskKind] = fileArchiveAuditHandler(store, fileArchiveTaskHandler(string(filepath.Separator), dataDir))
+	handlers[fileSearchTaskKind] = fileSearchTaskHandler(string(filepath.Separator), dataDir)
 }
 
 func fileDeleteTaskHandler(base string) auth.TaskHandler {

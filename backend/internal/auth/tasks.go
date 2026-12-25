@@ -63,13 +63,25 @@ func migrateBackgroundTasks(db *sql.DB) error {
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('background_tasks') WHERE name = 'scheduling_class')`).Scan(&hasSchedulingClass); err != nil {
 		return err
 	}
+	if hasSchedulingClass {
+		var includesSearch bool
+		if err := tx.QueryRow(`SELECT instr(sql, '''file-search''') > 0 FROM sqlite_schema WHERE name = 'background_tasks'`).Scan(&includesSearch); err != nil {
+			return err
+		}
+		if !includesSearch {
+			if _, err := tx.Exec(`ALTER TABLE background_tasks DROP COLUMN scheduling_class`); err != nil {
+				return err
+			}
+			hasSchedulingClass = false
+		}
+	}
 	if !hasSchedulingClass {
 		if _, err := tx.Exec(`
 			ALTER TABLE background_tasks ADD COLUMN scheduling_class TEXT GENERATED ALWAYS AS (
 				CASE
 					WHEN kind GLOB 'apply-trial-*' OR kind IN ('ssh-trial', 'firewall-trial') THEN 'trial'
 					WHEN kind IN (
-						'file-archive', 'file-batch', 'file-force-delete',
+						'file-search', 'file-archive', 'file-batch', 'file-force-delete',
 						'docker-image-pull', 'docker-image-push', 'docker-image-action',
 						'docker-container-create', 'docker-container-rebuild', 'docker-container-prune',
 						'docker-volume-action', 'docker-compose-up', 'docker-compose-down',
@@ -300,7 +312,7 @@ func (s *Store) RequestTaskCancellation(ctx context.Context, userID int64, id st
 			input = CASE WHEN state = 'queued' THEN '' ELSE input END,
 			output = CASE WHEN state = 'queued' THEN '任务已取消' ELSE output END,
 			finished_at = CASE WHEN state = 'queued' THEN ? ELSE finished_at END
-		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind IN ('docker-image-pull', 'file-archive')))
+		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind IN ('docker-image-pull', 'file-archive', 'file-search')))
 	`, taskTimestamp(), id, userID)
 	if err != nil {
 		return false, err

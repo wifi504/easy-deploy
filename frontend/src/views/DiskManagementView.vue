@@ -33,9 +33,9 @@
         @page-size-change="loadMountPage(1, $event)"
       >
         <template #table>
-          <a-table :data="mountPage.items" :loading="mountLoading" :pagination="false" :scroll="{ x: 860 }" :row-key="mountKey">
+          <a-table :data="mountPage.items" :loading="mountLoading" :pagination="false" :scroll="{ x: 984 }" :row-key="mountKey" table-layout-fixed>
             <template #columns>
-              <a-table-column title="挂载点" :width="180">
+              <a-table-column title="挂载点">
                 <template #cell="{ record }">
                   <router-link :to="filesAt(record.path)" class="break-all text-[rgb(var(--link-6))]">{{ record.path }}</router-link>
                 </template>
@@ -48,7 +48,7 @@
                 </template>
               </a-table-column>
               <a-table-column title="文件系统" data-index="type" :width="105" />
-              <a-table-column title="已用 / 总计">
+              <a-table-column title="已用 / 总计" :width="224">
                 <template #cell="{ record }">
                   <template v-if="record.pending">
                     —
@@ -105,7 +105,7 @@
                 <span class="mt-1 block truncate text-sm" tabindex="0">{{ entry.source }}</span>
               </a-tooltip>
               <div class="mt-1 text-sm text-[var(--color-text-2)]">
-                {{ entry.type }} · {{ mountStatus(entry) }}
+                {{ entry.type }} · {{ mountStatus(entry) }}<span v-if="mountBootStatus(entry)">（{{ mountBootStatus(entry) }}）</span>
               </div>
               <template v-if="!entry.pending && entry.bytes > 0">
                 <div class="mt-1 text-sm">
@@ -117,9 +117,6 @@
                   </template>
                 </a-progress>
               </template>
-              <div v-if="mountBootStatus(entry)" class="mt-1 text-xs text-[var(--color-text-2)]">
-                {{ mountBootStatus(entry) }}
-              </div>
               <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <label class="flex items-center gap-2 text-xs">
                   开机自动挂载

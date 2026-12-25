@@ -32,6 +32,7 @@ type fileArchiveInput struct {
 	Format      string    `json:"format"`
 	VolumeMiB   int       `json:"volumeMiB"`
 	CPUPercent  int       `json:"cpuPercent"`
+	MemoryMiB   int       `json:"memoryMiB"`
 	LegacyCores int       `json:"cores,omitempty"`
 	PasswordRef string    `json:"passwordRef,omitempty"`
 	Actor       auth.User `json:"actor"`
@@ -52,6 +53,7 @@ func (input fileArchiveInput) outputName() string {
 
 func (input fileArchiveInput) validate() error {
 	if len(input.Paths) == 0 || len(input.Paths) > 1000 || input.CPUPercent < 0 || input.CPUPercent > 100 ||
+		input.MemoryMiB < 0 || input.MemoryMiB > maxTaskMemoryMiB ||
 		input.LegacyCores < 0 || (input.CPUPercent != 0 && input.LegacyCores != 0) || input.VolumeMiB < 0 || input.VolumeMiB > 1048576 {
 		return fs.ErrInvalid
 	}

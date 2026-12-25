@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -29,7 +28,7 @@ type archiveRuntime struct {
 	root     *os.Root
 	dataDir  string
 	tools    map[string]string
-	cpuQuota int
+	limits   taskProcessLimits
 	cpuLabel string
 	output   string
 	password string
@@ -91,7 +90,7 @@ func serveArchiveCapabilities(c *gin.Context) {
 	for _, format := range []string{"tar", "tar.gz", "tar.bz2", "tar.xz", "zip", "rar", "7z", "gz", "bz2", "xz"} {
 		extract[format] = reason
 	}
-	c.JSON(200, gin.H{"totalCores": archiveCPUCount(), "canLimitCPU": archiveCPUQuotaAvailable(tools), "compress": compress, "extract": extract})
+	c.JSON(200, gin.H{"totalCores": archiveCPUCount(), "canLimitCPU": archiveCPUQuotaAvailable(tools), "canLimitMemory": taskMemoryLimitAvailable(tools), "compress": compress, "extract": extract})
 }
 
 func archiveCPUQuotaAvailable(tools map[string]string) bool {
@@ -152,11 +151,11 @@ func prepareArchiveRuntime(input fileArchiveInput) (*archiveRuntime, error) {
 	}
 	total := archiveCPUCount()
 	quota := archiveCPUQuota(input.CPUPercent, input.LegacyCores, total)
-	runner := &archiveRuntime{tools: tools, cpuQuota: quota, cpuLabel: "不限额"}
+	runner := &archiveRuntime{tools: tools, limits: taskProcessLimits{CPUQuota: quota, MemoryMiB: input.MemoryMiB}, cpuLabel: "不限额"}
+	if err := runner.limits.check(tools); err != nil {
+		return nil, err
+	}
 	if quota > 0 {
-		if !archiveCPUQuotaAvailable(tools) {
-			return nil, errors.New("服务器没有可用的 systemd CPU 配额")
-		}
 		equivalent := strconv.FormatFloat(float64(quota)/100, 'f', -1, 64)
 		runner.cpuLabel = fmt.Sprintf("%g%%（等效 %s 核）", float64(quota)/float64(total), equivalent)
 	}
@@ -238,7 +237,7 @@ func (o *archiveProgressOutput) flush() bool {
 	return diagnostic
 }
 
-func interruptArchiveTool(infoFile, executable string) error {
+func interruptTaskProcess(infoFile, executable string) error {
 	binary, err := os.Stat(executable)
 	if err != nil {
 		return err
@@ -273,57 +272,34 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 	}
 	defer os.RemoveAll(staging)
 	for _, name := range []string{"7zz", "bwrap"} {
-		data, err := bundledArchiveTools.ReadFile("archive-tools/" + name)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(staging, name), data, 0o500); err != nil {
+		if err := stageTaskTool(staging, name); err != nil {
 			return err
 		}
 	}
-
-	command := []string{"--unshare-all", "--die-with-parent", "--new-session", "--as-pid-1", "--info-fd", "3",
-		"--cap-drop", "ALL", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
-		"--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--dir", "/input",
-		"--bind", filepath.Join(r.root.Name(), r.output), "/output",
-		"--ro-bind", filepath.Join(staging, "7zz"), "/archive-tool",
+	var interruptNotice string
+	process := taskProcess{
+		root: r.root, tools: r.tools, limits: r.limits, staging: staging,
+		executable: filepath.Join(staging, "7zz"), target: "/archive-tool", directory: "/input",
+		mounts: []taskProcessMount{{source: r.output, target: "/output", writable: true}},
+		onInterrupt: func(err error) {
+			interruptNotice = "已向 7-Zip 发送 Ctrl+C（SIGINT）"
+			if err != nil {
+				interruptNotice = fmt.Sprintf("无法发送 Ctrl+C，正在停止归档进程：%v", err)
+			}
+		},
 	}
 	for _, name := range inputs {
-		command = append(command, "--ro-bind", filepath.Join(r.root.Name(), name), "/input/"+filepath.Base(name))
+		process.mounts = append(process.mounts, taskProcessMount{
+			source: name, target: "/input/" + filepath.Base(name),
+		})
 	}
-	command = append(command, "--chdir", "/input", "--", "/archive-tool", args[0], "-bsp2")
+	process.args = []string{args[0], "-bsp2"}
 	if destination == nil {
-		command = append(command, "-bso2")
+		process.args = append(process.args, "-bso2")
 	}
-	command = append(command, args[1:]...)
-	program := filepath.Join(staging, "bwrap")
-	infoFile := filepath.Join(staging, "process.json")
-	// 在 systemd scope 内打开描述符，让 bwrap 报告实际归档进程的 PID。
-	command = append([]string{"-c", `exec 3>"$1"; shift; exec "$@"`, "easy-deploy-archive", infoFile, program}, command...)
-	program = "/bin/sh"
-	var unit string
-	if r.cpuQuota != 0 {
-		unit = "easy-deploy-archive-" + strings.ToLower(rand.Text()) + ".scope"
-		quota := "CPUQuota=" + strconv.Itoa(r.cpuQuota) + "%"
-		command = append([]string{"--scope", "--quiet", "--collect", "--unit=" + unit, "--property=" + quota, "--", program}, command...)
-		program = r.tools["systemd-run"]
-	}
-	cmd := exec.CommandContext(ctx, program, command...)
-	cmd.WaitDelay = 5 * time.Second
-	var interruptNotice string
-	cmd.Cancel = func() error {
-		if !errors.Is(context.Cause(ctx), auth.ErrTaskCancelled) {
-			return cmd.Process.Kill()
-		}
-		if err := interruptArchiveTool(infoFile, filepath.Join(staging, "7zz")); err != nil {
-			interruptNotice = fmt.Sprintf("无法发送 Ctrl+C，正在停止归档进程：%v", err)
-			return cmd.Process.Kill()
-		}
-		interruptNotice = "已向 7-Zip 发送 Ctrl+C（SIGINT）"
-		return nil
-	}
+	process.args = append(process.args, args[1:]...)
 	if r.password != "" {
-		cmd.Stdin = strings.NewReader(r.password + "\n" + r.password + "\n")
+		process.stdin = strings.NewReader(r.password + "\n" + r.password + "\n")
 	}
 	output := &dockerOutput{}
 	progress := &archiveProgressOutput{password: r.password}
@@ -344,9 +320,9 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 		status = value
 		progress.updated()
 	}
-	cmd.Stdout, cmd.Stderr = output, progress
+	process.stdout, process.stderr = output, progress
 	if destination != nil {
-		cmd.Stdout = destination
+		process.stdout = destination
 	}
 	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -366,23 +342,20 @@ func (r *archiveRuntime) run(ctx context.Context, inputs []string, destination i
 			}
 		}
 	}()
-	err = cmd.Run()
+	err = process.run(ctx)
 	close(done)
 	<-stopped
 	progress.flush()
 	if interruptNotice != "" {
 		r.report(ctx, "%s", interruptNotice)
 	}
-	if unit != "" && ctx.Err() != nil {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = exec.CommandContext(stopCtx, r.tools["systemctl"], "stop", unit).Run()
-	}
 	if text := strings.TrimSpace(string(output.data) + "\n" + string(progress.diagnostics.data)); text != "" {
 		if r.password != "" {
 			text = strings.ReplaceAll(text, r.password, "[密码已隐藏]")
 		}
 		r.report(ctx, "%s", text)
+	} else if err != nil && r.limits.MemoryMiB > 0 && ctx.Err() == nil {
+		r.report(ctx, "归档进程意外退出，请检查任务内存上限：%v", err)
 	}
 	return err
 }
