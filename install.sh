@@ -425,17 +425,32 @@ show_progress() {
 }
 
 monitor_download() {
-    local total=$1 start=$SECONDS size file pid active failed=0 percent elapsed
+    local total=$1 size file pid active failed=0 percent index
+    local uptime now previous_time=0 elapsed delta previous
+    local -a previous_sizes=()
+    download_speed=0
     while :; do
+        read -r uptime _ </proc/uptime || return 1
+        now=$((10#${uptime%.*} * 100 + 10#${uptime#*.}))
         downloaded_bytes=0
-        for file in "${transfer_files[@]}"; do
+        delta=0
+        for index in "${!transfer_files[@]}"; do
+            file=${transfer_files[index]}
+            size=0
             if [[ -f $file ]]; then
                 size=$(stat -c %s -- "$file") || return 1
-                downloaded_bytes=$((downloaded_bytes + size))
             fi
+            downloaded_bytes=$((downloaded_bytes + size))
+            previous=${previous_sizes[index]:-$size}
+            # 重试可能截断某个分段，仍分别统计其他分段新增的字节。
+            if (( size >= previous )); then delta=$((delta + size - previous)); fi
+            previous_sizes[index]=$size
         done
-        elapsed=$((SECONDS - start))
-        download_speed=$((downloaded_bytes / (elapsed > 0 ? elapsed : 1)))
+        elapsed=$((now - previous_time))
+        if (( previous_time > 0 && elapsed > 0 )); then
+            download_speed=$((delta * 100 / elapsed))
+        fi
+        previous_time=$now
         percent=-1
         if (( total > 0 )); then
             percent=$((downloaded_bytes * 100 / total))
