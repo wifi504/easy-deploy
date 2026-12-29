@@ -30,25 +30,37 @@ func PrepareInstall(address string, output io.Writer) error {
 	if os.Geteuid() != 0 {
 		return errors.New("请以 root 运行 easy-deploy installer prepare-install <面板 IP>")
 	}
-	cfg, err := config.Load(rootDataDir)
+	return prepareInstall(rootDataDir, address, output)
+}
+
+func prepareInstall(dataDir, address string, output io.Writer) error {
+	cfg, err := config.Load(dataDir)
 	if err != nil {
 		return err
 	}
-	store, err := auth.Open(rootDataDir)
+	store, err := auth.Open(dataDir)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	fingerprint, err := management.PrepareTLS(dataDir, address)
+	if err != nil {
+		return err
+	}
 	code, err := store.IssueAdminCode(context.Background())
-	if err != nil {
+	initialized := errors.Is(err, auth.ErrInitialized)
+	if err != nil && !initialized {
 		return err
 	}
-	fingerprint, err := management.PrepareTLS(rootDataDir, address)
-	if err != nil {
+	if _, err := fmt.Fprintf(output, "面板地址：https://%s/\n公开自签名证书 SHA-256 指纹：%s\n",
+		net.JoinHostPort(address, strconv.Itoa(cfg.Server.Port)), fingerprint); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "面板地址：https://%s/\n公开自签名证书 SHA-256 指纹：%s\n一次性管理员初始化码（15 分钟内有效）：%s\n",
-		net.JoinHostPort(address, strconv.Itoa(cfg.Server.Port)), fingerprint, code)
+	if initialized {
+		_, err = fmt.Fprintln(output, "已保留现有面板用户，请使用原账号登录。")
+	} else {
+		_, err = fmt.Fprintf(output, "一次性管理员初始化码（15 分钟内有效）：%s\n", code)
+	}
 	return err
 }
 
