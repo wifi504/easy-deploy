@@ -72,7 +72,7 @@
     <a-alert v-else-if="error && !minimized" type="error">
       {{ error }}
     </a-alert>
-    <div v-show="!minimized" class="panel-terminal-scroll flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--color-bg-2)]" @wheel.capture="loadOnWheel" @wterm-paste="handleNativePaste">
+    <div v-show="!minimized" class="panel-terminal-scroll flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--color-bg-2)]" @wheel.capture="loadOnWheel" @pointerup="restoreFocusAfterSelection" @wterm-paste="handleNativePaste">
       <a-alert v-if="historyGap" type="warning">
         部分输出未能写入历史。
       </a-alert>
@@ -193,6 +193,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shall
 import { useTerminalStore } from '@/stores/terminal'
 import { useThemeStore } from '@/stores/theme'
 import { attachTerminalHighlights } from '@/utils/terminalHighlights'
+import { normalizeTerminalReplayChunks } from '@/utils/terminalReplay'
 import { createTerminalScrollback } from '@/utils/terminalScrollback'
 import '@wterm/vue/css'
 
@@ -393,7 +394,7 @@ function syncScrollbar() {
 
 function scrollFromThumb(event: Event) {
   const viewport = event.target as HTMLElement
-  if (tty && Math.abs((mirroredTop ?? -10) - viewport.scrollTop) > 1) {
+  if (tty && !navigatingCommands && Math.abs((mirroredTop ?? -10) - viewport.scrollTop) > 1) {
     commandAnchor = undefined
     setTerminalScroll(tty.element, viewport.scrollTop)
   }
@@ -561,9 +562,14 @@ async function moveToTerminalCommand(direction: -1 | 1) {
       const target = archive.findCommandRow(row, direction)
       if (target !== null) {
         setTerminalScroll(element, target * height)
+        // 先让 wterm 挂载目标历史行，避免选区触发的同步渲染沿用贴底状态。
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        if (disposed || tty !== emulator || scrollback.value !== archive)
+          return
         const selection = archive.commandSelection(target)
         if (selection)
           emulator.selectRange(selection.start, selection.end)
+        setTerminalScroll(element, target * height)
         commandAnchor = {
           row: target,
           revision: outputRevision,
@@ -766,6 +772,33 @@ function chooseTerminalAction(value: unknown) {
   const item = terminalActions.find(action => action.id === value)
   if (item)
     void runTerminalAction(item.id)
+}
+
+function restoreFocusAfterSelection(event: PointerEvent) {
+  const emulator = tty
+  const target = event.target
+  if (!emulator || event.pointerType !== 'mouse' || event.button !== 0
+    || !(target instanceof Node) || !emulator.element.contains(target)) {
+    return
+  }
+  requestAnimationFrame(() => {
+    if (disposed || tty !== emulator || props.minimized || menuVisible.value || pasteVisible.value)
+      return
+    const { element } = emulator
+    const doc = element.ownerDocument
+    const selection = doc.getSelection()
+    if (!selection || selection.isCollapsed || element.contains(doc.activeElement))
+      return
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+    if (!anchorNode || !focusNode || !element.contains(anchorNode) || !element.contains(focusNode))
+      return
+    emulator.focus()
+    // 聚焦隐藏输入框后保留原选区，让用户仍可复制或继续输入。
+    if (selection.anchorNode !== anchorNode || selection.anchorOffset !== anchorOffset
+      || selection.focusNode !== focusNode || selection.focusOffset !== focusOffset) {
+      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+    }
+  })
 }
 
 function handleTerminalKey(event: KeyboardEvent) {
@@ -1042,7 +1075,7 @@ function connect(takeover = false) {
       return
     tty?.fit()
     tty?.write(`${escape}c`)
-    for (const chunk of chunks)
+    for (const chunk of normalizeTerminalReplayChunks(chunks))
       writeOutput(chunk)
     replay = undefined
     linkReady.value = true

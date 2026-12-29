@@ -1,6 +1,7 @@
 import type { CellData, TerminalCore, TerminalRowMetadata } from '@wterm/vue'
 import { GhosttyCore } from '@wterm/ghostty'
 import ghosttyWasm from '@wterm/ghostty/ghostty-vt.wasm?url'
+import { normalizeTerminalReplay } from './terminalReplay'
 import { terminalSgrWriter } from './terminalSgr'
 import { terminalCommand } from './terminalSyntax'
 
@@ -354,7 +355,7 @@ export async function createTerminalScrollback() {
       archiveSgr.writeRaw(prefix)
     // 磁盘数据在独立解析器内转换为单元格，其应答不会写回 PTY。
     const decoder = new TextDecoder()
-    const source = chunks.map(chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode()
+    const source = normalizeTerminalReplay(chunks.map(chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode())
     const escape = String.fromCharCode(27)
     const clearHistory = `${escape}[3J`
     const parsed: CellData[][] = []
