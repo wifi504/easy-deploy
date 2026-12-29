@@ -523,7 +523,9 @@ func TerminalInstallerCommand(action, dataDir string, output io.Writer) error {
 				if name == "" {
 					name = record.ID
 				}
-				_, _ = fmt.Fprintln(output, strings.Join(strings.Fields(name), " "))
+				name = strings.Join(strings.Fields(name), " ")
+				owner := strings.Join(strings.Fields(record.Owner.Username), " ")
+				_, _ = fmt.Fprintf(output, "%s (%s)\n", name, owner)
 			}
 			continue
 		}
