@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowReactive, watch } from 'vue'
 
 export interface TerminalSession {
   id: string
@@ -22,6 +22,7 @@ export interface WindowLayout {
 interface WindowState {
   layouts: Record<string, WindowLayout>
   open: string[]
+  lastCommandSession?: string
 }
 
 function emptyWindowState(): WindowState {
@@ -53,7 +54,10 @@ function readWindowState(key: string): WindowState {
       const open = [
         ...new Set<string>(saved.open.filter((id: unknown) => typeof id === 'string' && Object.hasOwn(layouts, id))),
       ]
-      return { layouts, open }
+      const lastCommandSession = typeof saved.lastCommandSession === 'string'
+        ? saved.lastCommandSession
+        : undefined
+      return { layouts, open, lastCommandSession }
     }
   }
   catch {
@@ -76,9 +80,11 @@ async function terminalRequest(path = '', init?: RequestInit) {
 export const useTerminalStore = defineStore('terminal', () => {
   const sessions = ref<TerminalSession[]>([])
   const state = ref<WindowState>(emptyWindowState())
+  const pendingCommands = shallowReactive(new Map<string, { text: string, finish: (error?: string) => void }>())
   let storageKey: string | undefined
   let accountEpoch = 0
   let sessionRevision = 0
+  const lastCommandSession = computed(() => state.value.lastCommandSession)
 
   const windows = computed(() => state.value.open.flatMap((id) => {
     const layout = state.value.layouts[id]
@@ -164,15 +170,47 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function close(id: string) {
+    pendingCommands.get(id)?.finish('终端窗口已关闭，命令未发送')
     state.value.open = state.value.open.filter(openId => openId !== id)
   }
 
   async function create() {
+    const epoch = accountEpoch
     const response = await terminalRequest('', { method: 'POST' })
     const session: TerminalSession = await response.json()
+    if (epoch !== accountEpoch)
+      throw new Error('面板登录已变更')
     sessionRevision++
     sessions.value.push(session)
     open(session)
+    return session
+  }
+
+  async function runCommand(id: string | undefined, text: string) {
+    const epoch = accountEpoch
+    const session = id
+      ? sessions.value.find(item => item.id === id && item.running)
+      : await create()
+    if (!session)
+      throw new Error('这个终端会话已结束')
+    const targetId = session.id
+    if (pendingCommands.has(targetId))
+      throw new Error('该终端还有待发送的命令')
+    open(session)
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(finish, 8000, '未等到空闲的 Shell 提示符，命令未发送')
+      function finish(error?: string) {
+        clearTimeout(timer)
+        pendingCommands.delete(targetId)
+        if (error)
+          reject(new Error(error))
+        else
+          resolve()
+      }
+      pendingCommands.set(targetId, { text, finish })
+    })
+    if (epoch === accountEpoch)
+      state.value.lastCommandSession = targetId
   }
 
   async function rename(id: string, name: string) {
@@ -226,6 +264,8 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function reset() {
+    for (const command of pendingCommands.values())
+      command.finish('面板登录已变更，命令未发送')
     accountEpoch++
     storageKey = undefined
     state.value = emptyWindowState()
@@ -242,6 +282,9 @@ export const useTerminalStore = defineStore('terminal', () => {
     minimize,
     close,
     create,
+    pendingCommands,
+    lastCommandSession,
+    runCommand,
     rename,
     end,
     history,

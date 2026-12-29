@@ -36,6 +36,13 @@
           移动
         </a-doption>
         <a-divider class="my-1!" />
+        <a-doption value="openTerminal" :disabled="!canManage">
+          打开终端
+        </a-doption>
+        <a-doption value="runScript" :disabled="kind !== 'file' || !/\.(sh|py)$/i.test(name)">
+          终端执行
+        </a-doption>
+        <a-divider class="my-1!" />
         <a-doption value="rename" :disabled="!canManage">
           重命名
         </a-doption>
@@ -60,7 +67,7 @@ import { computed } from 'vue'
 import { archiveFormat } from '@/utils/fileArchives'
 
 const props = defineProps<{ name: string, kind: string, canPaste: boolean, stagingDisabled: boolean }>()
-const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], download: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [], archive: [action: 'compress' | 'extract'] }>()
+const emit = defineEmits<{ action: [action: 'rename' | 'move' | 'delete'], details: [], download: [], copyPath: [], stage: [mode: 'copy' | 'cut'], paste: [], archive: [action: 'compress' | 'extract'], terminal: [action: 'openTerminal' | 'runScript'] }>()
 const canManage = computed(() => props.kind === 'file' || props.kind === 'directory')
 
 function select(value: unknown) {
@@ -70,6 +77,8 @@ function select(value: unknown) {
     emit('stage', value)
   else if (value === 'paste')
     emit('paste')
+  else if (value === 'openTerminal' || value === 'runScript')
+    emit('terminal', value)
   else if (value === 'compress' || value === 'extract')
     emit('archive', value)
   else if (value === 'rename' || value === 'move' || value === 'delete')

@@ -879,6 +879,7 @@ function writeOutput(chunk: Uint8Array) {
   if (start < data.length)
     tty?.write(data.subarray(start))
   syncScrollbar()
+  tryFileCommand()
 }
 
 function fit() {
@@ -999,6 +1000,41 @@ function send(data: Uint8Array) {
 function sendText(data: string) {
   return send(encoder.encode(data))
 }
+
+function tryFileCommand() {
+  const command = terminal.pendingCommands.get(props.session.id)
+  if (!command || props.minimized)
+    return
+  if (occupied.value) {
+    command.finish('终端已被另一个页面接入，命令未发送')
+    return
+  }
+  if (!linkReady.value || !scrollback.value?.atEmptyShellPrompt())
+    return
+  if (lineSend.value && lineSend.value.status !== 'complete') {
+    command.finish('终端有逐行发送任务，命令未发送')
+    return
+  }
+  if (historyWindow) {
+    historyWindow = undefined
+    scrollback.value.closeHistoryWindow()
+  }
+  tty?.focus()
+  if (tty) {
+    setTerminalScroll(tty.element, tty.element.scrollHeight)
+    syncScrollbar()
+  }
+  command.finish(sendText(`${command.text}\r`)
+    ? undefined
+    : '无法发送终端命令')
+}
+
+watch(() => [
+  terminal.pendingCommands.get(props.session.id),
+  linkReady.value,
+  occupied.value,
+  props.minimized,
+], tryFileCommand, { flush: 'post' })
 
 function connect(takeover = false) {
   stopLineSend()
@@ -1131,6 +1167,7 @@ function connect(takeover = false) {
       return
     socket = undefined
     linkReady.value = false
+    terminal.pendingCommands.get(props.session.id)?.finish('终端连接已断开，命令未发送')
     pasteVisible.value = false
     stopLineSend()
     if (event.code === terminalCloseOccupied || event.reason === '终端已在另一个页面接入') {

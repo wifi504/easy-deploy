@@ -486,6 +486,13 @@ export async function createTerminalScrollback() {
     diskCommandBlock,
     commandSelection,
     findCommandRow,
+    atEmptyShellPrompt() {
+      const { row, col, visible } = live.getCursor()
+      if (!visible || live.usingAltScreen() || live.mouseTracking() || live.getRowMetadata(row)?.continuesPrevious)
+        return false
+      const text = textKey(captureLine(live.getCols(), index => live.getCell(row, index)))
+      return col > 0 && terminalCommand(text) === ''
+    },
     dispose() {
       live.dispose()
       archive.dispose()

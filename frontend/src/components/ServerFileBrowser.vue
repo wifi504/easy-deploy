@@ -215,7 +215,7 @@
               {{ formatDate(record.modified) }}
             </template>
             <template #actions="{ record }">
-              <file-entry-actions :name="record.name" :kind="record.kind" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @download="openDownload(record.name)" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" />
+              <file-entry-actions :name="record.name" :kind="record.kind" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @download="openDownload(record.name)" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" @terminal="openFileTerminal($event, record)" />
             </template>
           </a-table>
         </template>
@@ -251,7 +251,7 @@
                 <a-checkbox :model-value="selection.includes(entryPath(entry.name))" :disabled="pickerDisabled" :aria-label="`选择 ${entry.name}`" @change="selectLocation(entryPath(entry.name))" />
               </div>
               <div v-else-if="!isPicker" class="flex items-center gap-2 border-0 border-t border-solid border-divider pt-2">
-                <file-entry-actions :name="entry.name" :kind="entry.kind" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @download="openDownload(entry.name)" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" />
+                <file-entry-actions :name="entry.name" :kind="entry.kind" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @download="openDownload(entry.name)" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" @terminal="openFileTerminal($event, entry)" />
                 <a-checkbox v-if="canBatchSelect(entry)" class="ml-auto" :model-value="selectedEntries.has(entry.name)" :disabled="busy" :aria-label="`选择 ${entry.name}`" @change="toggleEntry(entry, !!$event)" />
               </div>
             </a-card>
@@ -277,6 +277,49 @@
       @close="archiveAction = undefined"
       @submitted="archiveSubmitted"
     />
+    <app-modal
+      :visible="!!fileTerminal && !fileTerminalSending"
+      :title="fileTerminalTitle"
+      :ok-text="fileTerminal?.mode === 'bash' || fileTerminal?.mode === 'python' ? '执行' : '打开'"
+      :ok-loading="fileTerminalSending"
+      :ok-button-props="{ disabled: fileTerminalLoading }"
+      :closable="!fileTerminalSending"
+      :esc-to-close="!fileTerminalSending"
+      :mask-closable="false"
+      @ok="submitFileTerminal"
+      @cancel="cancelFileTerminal"
+      @close="runFileTerminalAfterClose"
+    >
+      <div class="space-y-3">
+        <a-alert v-if="fileTerminalError" type="error">
+          {{ fileTerminalError }}
+        </a-alert>
+        <div class="flex flex-col gap-2">
+          <span>执行终端</span>
+          <a-select v-model="fileTerminalTarget" :loading="fileTerminalLoading" :disabled="fileTerminalLoading || fileTerminalSending" aria-label="执行终端">
+            <a-option value="">
+              新建终端
+            </a-option>
+            <a-option v-for="session in fileTerminalSessions" :key="session.id" :value="session.id">
+              {{ session.name }}
+            </a-option>
+          </a-select>
+        </div>
+        <div v-if="fileTerminal?.mode === 'python'" class="flex flex-col gap-2">
+          <span>Python 解释器</span>
+          <a-select v-model="fileTerminalPython" aria-label="Python 解释器" :disabled="fileTerminalSending">
+            <a-option value="python3">
+              python3
+            </a-option>
+            <a-option value="python">
+              python
+            </a-option>
+          </a-select>
+        </div>
+        <static-code-block v-if="fileTerminal" :text="fileTerminalCommand" label="待执行命令" language="shell" />
+      </div>
+    </app-modal>
+
     <app-modal :visible="!!detailsEntry" :title="editingPermissions ? '编辑权限' : '文件属性'" width="min(42rem, 94vw)" :mask-closable="false" @cancel="closeDetails">
       <card-skeleton v-if="detailsLoading" :widths="['54%', '83%', '45%']" />
       <a-alert v-else-if="detailsError" type="error">
@@ -508,6 +551,7 @@ import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDo
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FileSearchHistoryDrawer from '@/components/FileSearchHistoryDrawer.vue'
+import { useTerminalStore } from '@/stores/terminal'
 import { archiveFormat } from '@/utils/fileArchives'
 import { useManagementPage } from '@/utils/managementPage'
 
@@ -600,6 +644,37 @@ const selection = defineModel<string[]>('selection', {
   default: () => [],
 })
 const moveSelection = ref<string[]>([])
+const fileTerminalStore = useTerminalStore()
+const fileTerminal = ref<{ mode: 'directory' | 'stat' | 'bash' | 'python', cwd: string, name: string }>()
+const fileTerminalPython = ref<'python3' | 'python'>('python3')
+const fileTerminalTitle = computed(() => {
+  if (fileTerminal.value?.mode === 'python')
+    return 'Python 执行'
+  if (fileTerminal.value?.mode === 'bash')
+    return 'Bash 执行'
+  return '打开终端'
+})
+const fileTerminalCommand = computed(() => {
+  const target = fileTerminal.value
+  if (!target)
+    return ''
+  const cd = `cd -- ${shellPath(target.cwd)}`
+  if (target.mode === 'directory')
+    return cd
+  const path = shellPath(`./${target.name}`)
+  if (target.mode === 'stat')
+    return `${cd} && stat -- ${path}`
+  const interpreter = target.mode === 'python'
+    ? fileTerminalPython.value
+    : 'bash'
+  return `(${cd} && ${interpreter} -- ${path})`
+})
+const fileTerminalTarget = ref('')
+const fileTerminalLoading = ref(false)
+const fileTerminalSending = ref(false)
+const fileTerminalError = ref('')
+const fileTerminalSessions = computed(() => fileTerminalStore.sessions.filter(session => session.running))
+
 const isPicker = computed(() => props.mode === 'picker')
 const pickerDirectory = ref(props.startDirectory)
 const routeDirectory = computed(() => typeof route.query.path === 'string'
@@ -1160,6 +1235,95 @@ async function copyText(value: string, successMessage: string) {
   }
   catch {
     Message.error('无法访问剪贴板')
+  }
+}
+
+function shellPath(path: string) {
+  if (/^[\w./-]+$/.test(path))
+    return path
+  // 用 Bash 的转义字符串传入路径，避免引号、换行等文件名字符被解释为输入。
+  const escaped = Array.from(path, (character) => {
+    const code = character.charCodeAt(0)
+    if (code < 32 || code === 127)
+      return `\\x${code.toString(16).padStart(2, '0')}`
+    return character === '\'' || character === '\\'
+      ? `\\${character}`
+      : character
+  }).join('')
+  return `$'${escaped}'`
+}
+
+async function openFileTerminal(action: 'openTerminal' | 'runScript', entry: { kind: string, name: string }) {
+  if (fileTerminalSending.value || (entry.kind !== 'file' && entry.kind !== 'directory')) {
+    return
+  }
+  let mode: 'directory' | 'stat' | 'bash' | 'python'
+  if (action === 'runScript') {
+    if (entry.kind !== 'file' || !/\.(?:sh|py)$/i.test(entry.name)) {
+      return
+    }
+    mode = /\.py$/i.test(entry.name)
+      ? 'python'
+      : 'bash'
+  }
+  else {
+    mode = entry.kind === 'directory'
+      ? 'directory'
+      : 'stat'
+  }
+  fileTerminal.value = {
+    mode,
+    cwd: mode === 'directory'
+      ? entryPath(entry.name)
+      : directory.value,
+    name: entry.name,
+  }
+  fileTerminalPython.value = 'python3'
+  fileTerminalTarget.value = ''
+  fileTerminalError.value = ''
+  fileTerminalLoading.value = true
+  try {
+    await fileTerminalStore.refresh()
+    const lastSession = fileTerminalStore.lastCommandSession
+    if (lastSession && fileTerminalSessions.value.some(session => session.id === lastSession))
+      fileTerminalTarget.value = lastSession
+  }
+  catch (cause) {
+    fileTerminalError.value = cause instanceof Error
+      ? cause.message
+      : '无法读取终端会话'
+  }
+  finally {
+    fileTerminalLoading.value = false
+  }
+}
+
+function cancelFileTerminal() {
+  if (!fileTerminalSending.value)
+    fileTerminal.value = undefined
+}
+
+function submitFileTerminal() {
+  if (!fileTerminal.value || fileTerminalLoading.value || fileTerminalSending.value)
+    return
+  fileTerminalSending.value = true
+  fileTerminalError.value = ''
+}
+
+async function runFileTerminalAfterClose() {
+  if (!fileTerminalSending.value || !fileTerminal.value)
+    return
+  try {
+    await fileTerminalStore.runCommand(fileTerminalTarget.value || undefined, fileTerminalCommand.value)
+    fileTerminal.value = undefined
+  }
+  catch (cause) {
+    fileTerminalError.value = cause instanceof Error
+      ? cause.message
+      : '无法发送终端命令'
+  }
+  finally {
+    fileTerminalSending.value = false
   }
 }
 

@@ -82,7 +82,7 @@ const ending = ref<TerminalSession>()
 const renaming = ref<TerminalSession>()
 const name = ref('')
 
-async function run(operation: () => Promise<void>) {
+async function run(operation: () => Promise<unknown>) {
   error.value = ''
   try {
     await operation()
