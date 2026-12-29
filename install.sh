@@ -681,6 +681,9 @@ TimeoutStopSec=30s
 WantedBy=multi-user.target
 EOF
     port_available "$install_port" || fail "端口 $install_port 已被占用，请重新选择。"
+    command -v systemd-run >/dev/null && command -v runuser >/dev/null &&
+        [[ -d /run/systemd/system && -r /sys/fs/cgroup/cgroup.controllers ]] ||
+        fail '网页终端需要 systemd、cgroup v2 和 util-linux runuser。'
     begin_transaction install "$write_config" || fail '无法记录安装事务。'
     local load_state
     load_state=$(systemctl show --property=LoadState --value "$service") || fail '无法检查服务状态。'
@@ -782,9 +785,24 @@ update_service() {
 }
 
 uninstall_service() {
-    box '确认卸载' "将移除：$unit" "将移除：$binary" "默认保留数据：$data_dir"
+    local terminals='' terminal_count=0
+    if compgen -G "$data_dir/terminal-sessions/*/worker.json" >/dev/null; then
+        terminals=$("$binary" installer terminal-list "$data_dir") || fail '无法核对活跃终端，已暂停卸载。'
+        if [[ -n $terminals ]]; then
+            terminal_count=$(printf '%s\n' "$terminals" | wc -l)
+        fi
+    fi
+    box '确认卸载' "将移除：$unit" "将移除：$binary" "默认保留数据：$data_dir" \
+        "活跃终端：$terminal_count" '确认后将中断终端命令，未保存内容和终端输出历史会丢失。'
+    if [[ -n $terminals ]]; then
+        printf '%s\n' "$terminals"
+    fi
     confirm '卸载 Easy Deploy？' || return 0
-    systemctl disable --now "$service" || fail '无法停止并禁用服务。'
+    systemctl stop "$service" || fail '无法停止服务。'
+    if compgen -G "$data_dir/terminal-sessions/*/worker.json" >/dev/null; then
+        "$binary" installer terminal-stop-all "$data_dir" || fail '终端进程未能完全清理，已暂停删除程序和数据。'
+    fi
+    systemctl disable "$service" || fail '无法禁用服务。'
     clear_web_cache || fail '无法清理前端缓存。'
     rm -f -- "$unit" "$binary"
     systemctl daemon-reload || fail '文件已移除，但 systemd 重载失败。'

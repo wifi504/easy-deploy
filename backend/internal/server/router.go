@@ -13,6 +13,10 @@ import (
 )
 
 func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallManager *firewall.Manager, web http.Handler) *gin.Engine {
+	return newRouter(store, policy, firewallManager, web, terminalPanelHandler(store.DataDir()))
+}
+
+func newRouter(store *auth.Store, policy *management.PolicyManager, firewallManager *firewall.Manager, web, terminalProxy http.Handler) *gin.Engine {
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		if c.Request.TLS == nil {
@@ -32,6 +36,10 @@ func NewRouter(store *auth.Store, policy *management.PolicyManager, firewallMana
 		c.String(http.StatusOK, "hello")
 	})
 	registerAuth(api, store)
+	api.Any("/terminal/*path", requirePanelUser(store), func(c *gin.Context) {
+		ctx := context.WithValue(c.Request.Context(), terminalActorKey{}, c.MustGet("panelUser"))
+		terminalProxy.ServeHTTP(c.Writer, c.Request.WithContext(ctx))
+	})
 	registerPanel(api, store)
 	registerSSH(api, store, policy)
 	registerFirewall(api, store, firewallManager)

@@ -58,6 +58,7 @@ const (
 	AuditHostSettings  AuditDomain = "host-settings"
 	AuditDocker        AuditDomain = "docker"
 	AuditFiles         AuditDomain = "files"
+	AuditTerminal      AuditDomain = "terminal"
 )
 
 func migratePanelUsers(db *sql.DB) error {
@@ -299,6 +300,14 @@ func (s *Store) BeginHostAudit(ctx context.Context, actor User, domain AuditDoma
 		VALUES (?, ?, ?, 0, ?, ?, ?) RETURNING id
 	`, domain, actor.ID, actor.Username, target, action, detail+"（结果未确认）").Scan(&id)
 	return id, err
+}
+
+func (s *Store) RecordHostAudit(ctx context.Context, actor User, domain AuditDomain, target, action, detail string) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO panel_audit (domain, actor_id, actor_username, target_id, target_username, action, detail)
+		VALUES (?, ?, ?, 0, ?, ?, ?)
+	`, domain, actor.ID, actor.Username, target, action, detail)
+	return err
 }
 
 func (s *Store) FinishHostAudit(ctx context.Context, id int64, detail string) error {

@@ -29,6 +29,11 @@ func main() {
 
 func runCommand(args []string, output io.Writer) error {
 	switch args[0] {
+	case "terminal-worker":
+		if len(args) != 2 {
+			return errors.New("缺少终端会话标识")
+		}
+		return server.RunTerminalWorker(args[1])
 	case "file-search-worker":
 		if len(args) != 1 {
 			return errors.New("文件搜索进程不接受额外参数")
@@ -72,6 +77,13 @@ func runInstallerCommand(args []string, output io.Writer) error {
 		return errors.New("用法：easy-deploy installer <inspect-config|render-config-port|prepare-install>")
 	}
 	switch args[0] {
+	case "terminal-check":
+		return server.CheckTerminalSupport()
+	case "terminal-list", "terminal-stop-all":
+		if len(args) != 2 {
+			return errors.New("缺少终端会话数据目录")
+		}
+		return server.TerminalInstallerCommand(args[0], args[1], output)
 	case "inspect-config":
 		if len(args) == 2 && args[1] == "--https-install" {
 			return nil

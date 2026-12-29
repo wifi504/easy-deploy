@@ -3,7 +3,9 @@ module github.com/wifi504/easy-deploy/backend
 go 1.26.1
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/gin-gonic/gin v1.12.0
+	github.com/gorilla/websocket v1.5.3
 	modernc.org/sqlite v1.62.0
 )
 
