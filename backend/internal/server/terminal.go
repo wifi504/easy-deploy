@@ -353,7 +353,7 @@ func (m *terminalManager) startShell(id, name string, actor auth.User, source st
 	// 在专用 PTY 中启动本机登录会话，runuser 负责打开和关闭 PAM 会话。
 	cmd := exec.Command(runuser, "--login", "root")
 	cmd.Env = append(cmd.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor", "XDG_SESSION_CLASS=none")
-	file, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 80, Rows: 24})
+	file, err := startTerminalPTY(cmd)
 	if err != nil {
 		logging.AppServer.Error("启动终端失败：%v", err)
 		return nil, errors.New("无法启动系统终端")

@@ -212,7 +212,7 @@ func TestTerminalSessionLifecycle(t *testing.T) {
 		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 		return conn
 	}
-	wait := func(conn *websocket.Conn, expected string) {
+	wait := func(conn *websocket.Conn, expected string) string {
 		t.Helper()
 		var output bytes.Buffer
 		hasPosition := false
@@ -238,6 +238,7 @@ func TestTerminalSessionLifecycle(t *testing.T) {
 			hasPosition = false
 			output.Write(data)
 		}
+		return output.String()
 	}
 	input := func(conn *websocket.Conn, command string) {
 		t.Helper()
@@ -284,6 +285,18 @@ func TestTerminalSessionLifecycle(t *testing.T) {
 		}
 	}
 	first = takeover
+	input(first, `(saved=$(stty -g); trap 'stty "$saved"' EXIT; stty -icanon -echo min 1 time 0; printf '%s-%s\n' flow ready; od -An -tu1 -N1; od -An -tu1 -N1; printf '%s-%s\n' flow done)`)
+	wait(first, "flow-ready")
+	if err := first.WriteMessage(websocket.BinaryMessage, []byte{0x13}); err != nil {
+		t.Fatal(err)
+	}
+	wait(first, " 19")
+	if err := first.WriteMessage(websocket.BinaryMessage, []byte{0x11}); err != nil {
+		t.Fatal(err)
+	}
+	if output := wait(first, "flow-done"); !strings.Contains(output, " 17") {
+		t.Fatalf("Ctrl+Q did not reach the foreground program: %q", output)
+	}
 	if err := first.WriteJSON(map[string]int{"cols": 117, "rows": 37}); err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +523,7 @@ func TestTerminalSessionLifecycle(t *testing.T) {
 			t.Fatalf("create uninstall test terminal: %v", err)
 		}
 		var names bytes.Buffer
-		if err := TerminalInstallerCommand("terminal-list", store.DataDir(), &names); err != nil || !strings.Contains(names.String(), uninstalling.Name) {
+		if err := TerminalInstallerCommand("terminal-list", store.DataDir(), &names); err != nil || strings.TrimSpace(names.String()) != uninstalling.Name+" ("+username+")" {
 			t.Fatalf("list terminal before uninstall: %s %v", names.String(), err)
 		}
 		server.Close()

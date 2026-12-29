@@ -8,6 +8,10 @@ import (
 	"os/exec"
 )
 
+func startTerminalPTY(_ *exec.Cmd) (*os.File, error) {
+	return nil, errors.New("终端 PTY 仅支持 Linux")
+}
+
 func processScope(_ int) (string, error) {
 	return "", errors.New("终端 scope 仅支持 Linux")
 }
