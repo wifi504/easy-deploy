@@ -12,6 +12,7 @@
   </guest-layout>
   <app-layout v-else-if="user" :username="user.username" :version="version" @logout="logout">
     <router-view @session-changed="loadStatus" />
+    <terminal-windows :user-id="user.id" />
   </app-layout>
   <auth-view v-else :key="setup ? 'setup' : 'login'" :setup="setup" @initialized="setup = false" @logged-in="user = $event" />
 </template>

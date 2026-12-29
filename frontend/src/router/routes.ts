@@ -32,6 +32,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SystemServicesView.vue'),
   },
   {
+    path: '/terminal',
+    name: 'terminal',
+    component: () => import('@/views/TerminalView.vue'),
+  },
+  {
     path: '/files',
     name: 'files',
     component: () => import('@/views/FileManagerView.vue'),

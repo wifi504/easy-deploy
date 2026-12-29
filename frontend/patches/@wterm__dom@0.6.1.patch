@@ -1,0 +1,188 @@
+diff --git a/dist/input.js b/dist/input.js
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..99c87587d4655236ed8d47a00ee28bf7637b296b 100644
+--- a/dist/input.js
++++ b/dist/input.js
+@@ -295,11 +295,16 @@ export class InputHandler {
+                 this.suppressedKeyUps.add(keyId);
+             return;
+         }
++        // 保留 IME 和 AltGr 的文本输入，让终端处理浏览器交付的 Ctrl 按键。
++        const terminalControl = e.ctrlKey && !e.metaKey;
++        if (terminalControl) {
++            e.preventDefault();
++            e.stopPropagation();
++        }
+         if (!delivered &&
+             this.selectionActions &&
+             !e.altKey &&
+-            ((e.metaKey && !e.ctrlKey && !e.shiftKey) ||
+-                (e.ctrlKey && e.shiftKey && !e.metaKey)) &&
++            (e.metaKey && !e.ctrlKey && !e.shiftKey) &&
+             e.key.toLowerCase() === "a") {
+             e.preventDefault();
+             e.stopPropagation();
+@@ -321,22 +326,17 @@ export class InputHandler {
+             return;
+         }
+         if (!delivered &&
+-            (e.metaKey || e.ctrlKey) &&
++            e.metaKey &&
+             !e.altKey &&
+             e.key.toLowerCase() === "c") {
+             const sel = window.getSelection();
+             if (this.selectionActions?.hasSelection() ||
+                 (sel && sel.toString().length > 0)) {
+                 this.suppressedKeyUps.add(keyId);
+-                if (e.ctrlKey && e.shiftKey && !e.metaKey) {
+-                    e.preventDefault();
+-                    e.stopPropagation();
+-                    this.element.ownerDocument.execCommand("copy");
+-                }
+                 return;
+             }
+         }
+-        if (!delivered && (e.metaKey || e.ctrlKey) && e.key === "v") {
++        if (!delivered && e.metaKey && e.key === "v") {
+             this.suppressedKeyUps.add(keyId);
+             this.textarea.focus();
+             return;
+@@ -448,6 +448,14 @@ export class InputHandler {
+     }
+     /** Send text the way a clipboard paste would. */
+     sendPaste(text) {
++        // 同一入口覆盖剪贴板事件和移动端 insertFromPaste 回退。
++        if (!this.element.dispatchEvent(new CustomEvent("wterm-paste", {
++            bubbles: true,
++            cancelable: true,
++            detail: text,
++        }))) {
++            return;
++        }
+         this.selectionActions?.clearSelection();
+         const bridge = this.getBridge();
+         if (bridge && bridge.bracketedPaste()) {
+@@ -820,12 +828,15 @@ export class InputHandler {
+             if (other !== null)
+                 return other;
+         }
+-        if (e.ctrlKey && !e.altKey && !e.metaKey) {
++        if (e.ctrlKey && !e.metaKey) {
+             const control = legacyControlByte(e.key);
+-            if (control !== null)
+-                return control;
+-            if (e.key === "Backspace")
+-                return "\x08";
++            const byte = control ?? (e.key === "Backspace" ? "\x08" : null);
++            if (byte !== null)
++                return (e.altKey ? "\x1b" : "") + byte;
++            if (e.key === "Tab" || e.key === "Enter") {
++                const modifier = 5 + Number(e.shiftKey) + 2 * Number(e.altKey);
++                return `\x1b[27;${modifier};${e.key === "Tab" ? 9 : 13}~`;
++            }
+         }
+         if (e.key === "Enter" && e.shiftKey)
+             return "\x1b[13;2u";
+@@ -840,6 +851,11 @@ export class InputHandler {
+             if (tilde)
+                 return `\x1b[${tilde};${modifier}~`;
+         }
++        if (e.ctrlKey && !e.metaKey) {
++            const other = modifyOtherKeysSequence(e);
++            if (other !== null)
++                return other;
++        }
+         const fixed = FIXED_KEYS[e.key];
+         if (fixed)
+             return e.altKey ? "\x1b" + fixed : fixed;
+diff --git a/dist/renderer.js b/dist/renderer.js
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..63c709847a4b90af9b3a76ce2fa9bb4213e31e37 100644
+--- a/dist/renderer.js
++++ b/dist/renderer.js
+@@ -12,6 +12,8 @@ const FLAG_BOLD = 0x01;
+ const FLAG_DIM = 0x02;
+ const FLAG_ITALIC = 0x04;
+ const FLAG_UNDERLINE = 0x08;
++const FLAG_BLINK = 0x10;
++const OVERLINE_MARKER = 0x010203;
+ const FLAG_REVERSE = 0x20;
+ const FLAG_INVISIBLE = 0x40;
+ const FLAG_STRIKETHROUGH = 0x80;
+@@ -91,12 +93,16 @@ function buildCellStyle({ fg, bg, flags, fgRgb, bgRgb, underlineStyle, underline
+         style += "opacity:0.5;";
+     if (flags & FLAG_ITALIC)
+         style += "font-style:italic;";
++    if (flags & FLAG_BLINK)
++        style += "animation:var(--term-text-blink,none);";
+     const decorations = [];
+     const underline = underlineStyle ?? (flags & FLAG_UNDERLINE ? "single" : "none");
+     if (underline !== "none")
+         decorations.push("underline");
+     if (flags & FLAG_STRIKETHROUGH)
+         decorations.push("line-through");
++    if (underlineRgb === OVERLINE_MARKER)
++        decorations.push("overline");
+     if (decorations.length)
+         style += `text-decoration:${decorations.join(" ")};`;
+     if (underline !== "none") {
+@@ -108,7 +114,7 @@ function buildCellStyle({ fg, bg, flags, fgRgb, bgRgb, underlineStyle, underline
+                 ? underline
+                 : "solid";
+         style += `text-decoration-style:${cssStyle};text-decoration-skip-ink:none;`;
+-        if (underlineRgb !== undefined)
++        if (underlineRgb !== undefined && underlineRgb !== OVERLINE_MARKER)
+             style += `text-decoration-color:${rgbToCSS(underlineRgb)};`;
+     }
+     if (flags & FLAG_INVISIBLE)
+@@ -1273,6 +1279,11 @@ export class Renderer {
+         const range = selectionRange(core, position, unit);
+         if (!range)
+             return false;
++        return this.selectRange(core, range, beforeSelect);
++    }
++    selectRange(core, range, beforeSelect) {
++        if (!this.painted || this.needsSetup)
++            return false;
+         beforeSelect();
+         // Blurring the terminal input may synchronously deliver a focus report.
+         // A host can write, resize or destroy in that callback.
+diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..f164b539f055e8422deecea34504b8019c837c06 100644
+--- a/dist/wterm.d.ts
++++ b/dist/wterm.d.ts
+@@ -191,6 +191,8 @@ export declare class WTerm {
+     selectWord(position: TerminalPosition): boolean;
+     /** Select the logical line containing a retained-buffer row. */
+     selectLine(row: number): boolean;
++    /** Select inclusive endpoints in retained-buffer coordinates. */
++    selectRange(start: TerminalPosition, end: TerminalPosition): boolean;
+     /** Select inclusive rectangle corners in retained physical-row coordinates. */
+     selectRectangle(start: TerminalPosition, end: TerminalPosition): boolean;
+     private _selectUnit;
+diff --git a/dist/wterm.js b/dist/wterm.js
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..06cdb3da32283ccff7f11770c37fda42e0ec3b7e 100644
+--- a/dist/wterm.js
++++ b/dist/wterm.js
+@@ -947,6 +947,23 @@ export class WTerm {
+     selectLine(row) {
+         return this._selectUnit({ row, col: 0 }, "line");
+     }
++    /** Select inclusive endpoints in retained-buffer coordinates. */
++    selectRange(start, end) {
++        if (this._destroyed || !this.renderer || !this.bridge || !this._canRender())
++            return false;
++        const total = this.bridge.getScrollbackCount() + this.rows;
++        const valid = ({ row, col }) => Number.isInteger(row) && Number.isInteger(col) &&
++            row >= 0 && row < total && col >= 0 && col < this.cols;
++        if (!valid(start) || !valid(end) || end.row < start.row || end.row - start.row >= 1000 ||
++            (start.row === end.row && end.col < start.col))
++            return false;
++        this._cancelScheduledRender();
++        this._doRender();
++        return this.renderer.selectRange(this.bridge, { start, end }, () => {
++            this._rectangleDrag.cancel();
++            this._historySelection.clear();
++        });
++    }
+     /** Select inclusive rectangle corners in retained physical-row coordinates. */
+     selectRectangle(start, end) {
+         if (this._destroyed || !this.bridge || !this.renderer || !this._canRender())

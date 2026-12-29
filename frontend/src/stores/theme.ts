@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { onScopeDispose, ref, watchEffect } from 'vue'
+import { computed, onScopeDispose, ref, watchEffect } from 'vue'
 
 type Theme = 'system' | 'light' | 'dark'
 
@@ -21,6 +21,7 @@ export const useThemeStore = defineStore('theme', () => {
   const theme = ref<Theme>(readTheme())
   const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
   const systemDark = ref(systemTheme.matches)
+  const dark = computed(() => theme.value === 'dark' || (theme.value === 'system' && systemDark.value))
 
   function setTheme(value: unknown) {
     if (value !== 'system' && value !== 'light' && value !== 'dark')
@@ -41,13 +42,12 @@ export const useThemeStore = defineStore('theme', () => {
   onScopeDispose(() => systemTheme.removeEventListener('change', syncSystemTheme))
 
   watchEffect(() => {
-    const dark = theme.value === 'dark' || (theme.value === 'system' && systemDark.value)
-    if (dark)
+    if (dark.value)
       document.body.setAttribute('arco-theme', 'dark')
     else
       document.body.removeAttribute('arco-theme')
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+    document.documentElement.style.colorScheme = dark.value ? 'dark' : 'light'
   })
 
-  return { theme, setTheme }
+  return { theme, dark, setTheme }
 })

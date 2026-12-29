@@ -60,6 +60,7 @@ const serverItems = [
   { name: 'ssh', label: 'SSH / 系统用户管理', icon: IconCodeSquare },
   { name: 'firewall', label: '防火墙管理', icon: IconSafe },
   { name: 'system-services', label: '系统服务管理', icon: IconSettings },
+  { name: 'terminal', label: '终端', icon: IconCodeSquare },
   { name: 'files', label: '文件管理', icon: IconFile },
   { name: 'disks', label: '磁盘管理', icon: IconStorage },
 ]

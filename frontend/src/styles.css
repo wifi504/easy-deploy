@@ -43,6 +43,207 @@ code, kbd, pre, samp {
   font-family: var(--app-font-mono);
 }
 
+.wterm.panel-terminal {
+  --term-bg: var(--color-bg-2);
+  --term-fg: var(--color-text-1);
+  --term-cursor: rgb(var(--primary-6));
+  --term-font-family: var(--app-font-mono);
+  position: absolute;
+  inset: 50% 0 auto;
+  translate: 0 -50%;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  scrollbar-width: none;
+  scroll-behavior: auto;
+  padding: 0 21px var(--panel-terminal-bottom-inset, 0px) 12px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.arco-scrollbar.panel-terminal-scrollbar {
+  position: absolute;
+  inset: 50% 0 auto;
+  translate: 0 -50%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.panel-terminal-scrollbar.arco-scrollbar-type-track .arco-scrollbar-track-direction-vertical {
+  background: transparent;
+  border-color: transparent;
+  pointer-events: auto;
+}
+
+.wterm.panel-terminal > .term-grid {
+  translate: 0 var(--panel-terminal-scroll-rounding, 0px);
+}
+
+.wterm.panel-terminal:not(.focused, :active) .term-cursor {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--term-app-cursor, var(--term-cursor));
+}
+
+.panel-terminal-scroll {
+  --term-selection-bg: rgba(var(--primary-6), 0.3);
+}
+
+.wterm.panel-terminal ::selection {
+  background-color: var(--term-selection-bg);
+}
+
+.panel-terminal {
+  --panel-terminal-address: #3a7100;
+  --panel-terminal-command: #006892;
+  --panel-terminal-url: #006892;
+  --panel-terminal-time: #3a7100;
+  --panel-terminal-number: #772acf;
+  --panel-terminal-notice: #935600;
+  --panel-terminal-error: #c51e32;
+  --panel-terminal-warning: #985800;
+  --panel-terminal-info: #145dc4;
+  --panel-terminal-success: #087824;
+  --panel-terminal-option: #a14d00;
+  --panel-terminal-operator: #4f6900;
+  --panel-terminal-string: #935100;
+  --term-color-0: #25252a;
+  --term-color-1: #be1c38;
+  --term-color-2: #277600;
+  --term-color-3: #8d5b00;
+  --term-color-4: #155ebc;
+  --term-color-5: #8537bb;
+  --term-color-6: #007080;
+  --term-color-7: #d0d2da;
+  --term-color-8: #666873;
+  --term-color-9: #dc2444;
+  --term-color-10: #398700;
+  --term-color-11: #9d6400;
+  --term-color-12: #2268d9;
+  --term-color-13: #943adc;
+  --term-color-14: #007c90;
+  --term-color-15: #ffffff;
+}
+
+body[arco-theme='dark'] .panel-terminal {
+  --panel-terminal-address: #a6e22e;
+  --panel-terminal-command: #66d9ef;
+  --panel-terminal-url: #66d9ef;
+  --panel-terminal-time: #a6e22e;
+  --panel-terminal-number: #ae81ff;
+  --panel-terminal-notice: #a6e22e;
+  --panel-terminal-error: #f44747;
+  --panel-terminal-warning: #e2a433;
+  --panel-terminal-info: #649cf0;
+  --panel-terminal-success: #29d32f;
+  --panel-terminal-option: #fd971f;
+  --panel-terminal-operator: #a6e22e;
+  --panel-terminal-string: #e6db74;
+  --term-color-0: #333333;
+  --term-color-1: #c4265e;
+  --term-color-2: #86b42b;
+  --term-color-3: #d0a500;
+  --term-color-4: #3465a4;
+  --term-color-5: #8c6bc8;
+  --term-color-6: #56adbc;
+  --term-color-7: #e3e3dd;
+  --term-color-8: #666666;
+  --term-color-9: #f92672;
+  --term-color-10: #a6e22e;
+  --term-color-11: #9e862f;
+  --term-color-12: #819aff;
+  --term-color-13: #ae81ff;
+  --term-color-14: #66d9ef;
+  --term-color-15: #f8f8f2;
+}
+
+.panel-terminal {
+  --term-text-blink: panel-terminal-text-blink 1s step-end infinite;
+}
+
+@keyframes panel-terminal-text-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-terminal {
+    --term-text-blink: none;
+  }
+}
+
+.wterm.panel-terminal .term-link {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.panel-terminal ::highlight(panel-terminal-address-decoration) {
+  text-decoration: underline;
+}
+
+.panel-terminal ::highlight(panel-terminal-network) {
+  color: var(--panel-terminal-address);
+}
+
+.panel-terminal ::highlight(panel-terminal-command) {
+  color: var(--panel-terminal-command);
+}
+
+.panel-terminal ::highlight(panel-terminal-url) {
+  color: var(--panel-terminal-url);
+  text-decoration: underline;
+}
+
+.panel-terminal ::highlight(panel-terminal-address) {
+  color: var(--panel-terminal-address);
+  text-decoration: underline;
+}
+
+.panel-terminal ::highlight(panel-terminal-time) {
+  color: var(--panel-terminal-time);
+}
+
+.panel-terminal ::highlight(panel-terminal-number) {
+  color: var(--panel-terminal-number);
+}
+
+.panel-terminal ::highlight(panel-terminal-notice) {
+  color: var(--panel-terminal-notice);
+}
+
+.panel-terminal ::highlight(panel-terminal-error) {
+  color: var(--panel-terminal-error);
+}
+
+.panel-terminal ::highlight(panel-terminal-warning) {
+  color: var(--panel-terminal-warning);
+}
+
+.panel-terminal ::highlight(panel-terminal-info) {
+  color: var(--panel-terminal-info);
+}
+
+.panel-terminal ::highlight(panel-terminal-success) {
+  color: var(--panel-terminal-success);
+}
+
+.panel-terminal ::highlight(panel-terminal-option) {
+  color: var(--panel-terminal-option);
+}
+
+.panel-terminal ::highlight(panel-terminal-operator) {
+  color: var(--panel-terminal-operator);
+}
+
+.panel-terminal ::highlight(panel-terminal-string) {
+  color: var(--panel-terminal-string);
+}
+
+.panel-terminal ::highlight(panel-terminal-escape) {
+  color: var(--panel-terminal-number);
+}
+
 @theme inline {
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);

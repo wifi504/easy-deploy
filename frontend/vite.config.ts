@@ -59,6 +59,20 @@ export default defineConfig(({ command, isPreview }) => {
       strictPort: true,
       proxy: proxy
         ? {
+            '^/api/v1/terminal/socket(?:\\?|$)': {
+              ...proxy,
+              ws: true,
+              changeOrigin: true,
+              configure(server) {
+                server.on('proxyReqWs', (request, incoming) => {
+                  if (incoming.headers.host !== 'localhost:5201' || incoming.headers.origin !== 'http://localhost:5201') {
+                    request.destroy()
+                    return
+                  }
+                  request.setHeader('Origin', proxy.target)
+                })
+              },
+            },
             '^/api/v1(?:/|\\?|$)': proxy,
           }
         : undefined,

@@ -114,6 +114,7 @@ const domains: Record<string, { label: string, color: string }> = {
   'host-settings': { label: '通用设置', color: 'cyan' },
   'docker': { label: 'Docker 管理', color: 'blue' },
   'files': { label: '文件管理', color: 'arcoblue' },
+  'terminal': { label: '终端', color: 'purple' },
 }
 const actionLabels: Record<string, string> = {
   ...hostSettingLabels,
@@ -146,6 +147,9 @@ const actionLabels: Record<string, string> = {
   'system-sudo': '变更 Sudo',
   'file-archive-compress': '压缩文件',
   'file-archive-extract': '解压文件',
+  'terminal-open': '开启终端',
+  'terminal-reconnect': '重连终端',
+  'terminal-close': '结束终端',
 }
 const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage(panel.audit)
 const error = ref('')

@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@wterm/dom@0.6.1': ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e
+
 importers:
 
   .:
@@ -29,6 +32,15 @@ importers:
       '@wooorm/starry-night':
         specifier: ^3.12.0
         version: 3.12.0
+      '@wterm/dom':
+        specifier: ^0.6.1
+        version: 0.6.1(patch_hash=ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e)
+      '@wterm/ghostty':
+        specifier: 0.6.1
+        version: 0.6.1
+      '@wterm/vue':
+        specifier: ^0.6.1
+        version: 0.6.1(@wterm/dom@0.6.1(patch_hash=ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e))(vue@3.5.18(typescript@5.9.3))
       highlight.js:
         specifier: ^11.13.0
         version: 11.13.0
@@ -973,6 +985,21 @@ packages:
 
   '@wooorm/starry-night@3.12.0':
     resolution: {integrity: sha512-R32ygJ/IsIFo4snzQDVM/TDsd7yxXb12PlDpmIvyoKCmcl6PBLXLS4ko5rgYBE9uMgSHdGb+FYG8xX7zuFJ6FA==}
+
+  '@wterm/core@0.6.1':
+    resolution: {integrity: sha512-eMA3w6mmkl1s37CdQ66Hw8Q86wbBtsOsnh+gfSD5nPkUZxegXL/5ewRZIjyyyE3BPnBsxCbPZfTVZSxEd7HxDw==}
+
+  '@wterm/dom@0.6.1':
+    resolution: {integrity: sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA==}
+
+  '@wterm/ghostty@0.6.1':
+    resolution: {integrity: sha512-cVettxrATTlL4yf/1d9dSoWYI1pLnCw8NjVW9jpDLEzCMFkOiOxNHvHTNr2jYVR8PkgibS0SPjRkh533cNvkKQ==}
+
+  '@wterm/vue@0.6.1':
+    resolution: {integrity: sha512-QiLaiyCzWtczE/KbRF8rJ+F/evS9jPydSPKJH/MsLQDxzgXEPNq0n92BLV5RtilBKzkVoLnYPHIUtbK66OQWpw==}
+    peerDependencies:
+      '@wterm/dom': 0.6.1
+      vue: ^3.4.0
 
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
@@ -3098,6 +3125,21 @@ snapshots:
       import-meta-resolve: 4.2.0
       vscode-oniguruma: 2.0.1
       vscode-textmate: 9.4.1
+
+  '@wterm/core@0.6.1': {}
+
+  '@wterm/dom@0.6.1(patch_hash=ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e)':
+    dependencies:
+      '@wterm/core': 0.6.1
+
+  '@wterm/ghostty@0.6.1':
+    dependencies:
+      '@wterm/core': 0.6.1
+
+  '@wterm/vue@0.6.1(@wterm/dom@0.6.1(patch_hash=ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e))(vue@3.5.18(typescript@5.9.3))':
+    dependencies:
+      '@wterm/dom': 0.6.1(patch_hash=ca869b0c2f7cc7f53e58216601c9c04cd5d653ee121e75d93d803836351ea84e)
+      vue: 3.5.18(typescript@5.9.3)
 
   acorn-jsx@5.3.2(acorn@8.19.2):
     dependencies:
