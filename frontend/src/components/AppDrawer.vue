@@ -1,5 +1,5 @@
 <template>
-  <a-drawer v-bind="$attrs" :placement="placement" :width="customWidth === undefined ? width : `min(${customWidth}px, 100%)`">
+  <a-drawer v-bind="$attrs" popup-container="#app-drawer-layer" :placement="placement" :width="customWidth === undefined ? width : `min(${customWidth}px, 100%)`">
     <div
       v-if="placement === 'left' || placement === 'right'"
       role="separator"

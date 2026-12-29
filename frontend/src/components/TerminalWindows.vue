@@ -1,5 +1,5 @@
 <template>
-  <teleport to="body">
+  <teleport to="#app-terminal-layer">
     <transition-group name="zoom-modal" @after-enter="allowTerminalMount" @before-leave="forgetTerminalMount">
       <terminal-window
         v-for="(item, index) in terminal.windows"

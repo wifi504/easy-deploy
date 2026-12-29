@@ -177,7 +177,7 @@
         </app-modal-footer>
       </template>
     </app-modal>
-    <teleport to="body">
+    <teleport to="#app-terminal-layer">
       <div ref="transitionOutline" aria-hidden="true" class="pointer-events-none invisible fixed box-border overflow-hidden border border-solid border-divider bg-surface shadow-lg" :style="{ zIndex: layer }" />
     </teleport>
   </section>

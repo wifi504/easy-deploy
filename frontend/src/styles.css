@@ -43,6 +43,27 @@ code, kbd, pre, samp {
   font-family: var(--app-font-mono);
 }
 
+/* Arco 模态框使用独立的 body 弹层，层级从 1001 开始。 */
+#app-drawer-layer,
+#app-terminal-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#app-drawer-layer {
+  z-index: 800;
+}
+
+#app-terminal-layer {
+  z-index: 900;
+}
+
+#app-drawer-layer > .arco-drawer-container,
+#app-terminal-layer > .terminal-floating-window {
+  pointer-events: auto;
+}
+
 .wterm.panel-terminal {
   --term-bg: var(--color-bg-2);
   --term-fg: var(--color-text-1);
