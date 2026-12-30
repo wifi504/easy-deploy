@@ -136,8 +136,8 @@
         </div>
         <responsive-management-list cards-only :loading="containerPaging && loading" :initial-loading="loading && !containerPageLoaded" :page="containerPage" :page-size="10" :total="containerTotal" :total-pages="containerTotalPages" :has-next="containerHasNext" @page-change="changeContainerPage">
           <template #cards>
-            <div v-if="pageRows.length" class="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))]">
-              <a-card v-for="record in pageRows" :key="record.ID" size="small" class="min-w-0">
+            <div v-if="pageRows.length" class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr))]">
+              <a-card v-for="record in pageRows" :key="record.ID" size="small" class="min-w-0 max-w-[26rem]">
                 <div class="flex min-w-0 items-start gap-2">
                   <div class="mr-auto flex min-w-0 items-center gap-1">
                     <button type="button" class="min-w-0 cursor-pointer border-none bg-transparent p-0 text-left font-semibold text-[rgb(var(--primary-6))] [overflow-wrap:anywhere]" @click="openContainerDetail(record)">
@@ -217,6 +217,9 @@
                       <icon-edit />
                     </template>
                     编辑
+                  </a-button>
+                  <a-button size="mini" :disabled="record.State !== 'running'" @click="openContainerTerminal(record)">
+                    打开终端
                   </a-button>
                   <a-checkbox class="ml-auto" :aria-label="`选择容器 ${record.Names}`" :model-value="selectedContainers.includes(String(record.ID))" @change="toggleContainer(String(record.ID), !!$event)" />
                 </div>
@@ -407,8 +410,11 @@
         <a-button size="small" @click="openContainerForm(logContainer)">
           编辑
         </a-button>
+        <a-button size="small" :disabled="containerDetail.State !== 'running'" @click="openContainerTerminal(containerDetail)">
+          打开终端
+        </a-button>
       </div>
-      <a-tabs v-model:active-key="containerDetailTab" class="flex min-h-64 flex-1 flex-col [&_.arco-tabs-content]:min-h-0 [&_.arco-tabs-content]:flex-1 [&_.arco-tabs-content-list]:h-full [&_.arco-tabs-pane]:h-full">
+      <a-tabs v-model:active-key="containerDetailTab" class="flex min-h-0 flex-1 flex-col [&_.arco-tabs-content]:min-h-0 [&_.arco-tabs-content]:flex-1 [&_.arco-tabs-content-list]:h-full [&_.arco-tabs-pane]:h-full">
         <a-tab-pane key="config" title="配置">
           <a-alert v-if="detailError" type="error">
             {{ detailError }}
@@ -480,7 +486,16 @@
                   </a-tag>
                 </div>
                 <div class="mt-1 text-[var(--color-text-2)] [overflow-wrap:anywhere]">
-                  {{ mount.Type }} · {{ mount.Source }}
+                  {{ mount.Type }}
+                  <template v-if="mount.Source">
+                    ·
+                    <a-link v-if="mount.Source.startsWith('/')" :loading="openingMount === mount.Source" :disabled="!!openingMount" @click="openMountSource(mount.Source)">
+                      {{ mount.Source }}
+                    </a-link>
+                    <template v-else>
+                      {{ mount.Source }}
+                    </template>
+                  </template>
                 </div>
               </li>
             </ul>
@@ -529,15 +544,127 @@
             </template>
           </log-viewer>
         </a-tab-pane>
-        <a-tab-pane key="terminal" title="终端">
-          <a-empty class="pt-8" description="终端功能暂未开放" />
-        </a-tab-pane>
         <a-tab-pane key="files" title="文件">
-          <a-empty class="pt-8" description="文件浏览暂未开放" />
+          <a-scrollbar outer-class="h-full min-h-0" class="h-full overflow-y-auto" disable-horizontal>
+            <a-button v-if="canExtractStoppedContainer" type="primary" :loading="fileExtractPreparing" @click="openContainerExtraction">
+              提取容器文件
+            </a-button>
+            <div v-else-if="containerDetail?.State === 'running' && containerToolStatus !== 'ready'" class="space-y-3">
+              <div v-if="containerToolBusy" role="status" class="flex items-center gap-2 text-sm text-[var(--color-text-2)]">
+                <a-spin />
+                <span>正在连接容器</span>
+              </div>
+              <a-alert v-if="containerToolError" type="error">
+                {{ containerToolError }}
+              </a-alert>
+              <template v-if="containerToolStatus === 'conflict'">
+                <a-alert type="warning">
+                  /opt/easy-deploy-container-tool 已存在其他文件。请在容器终端处理后重新检查。
+                </a-alert>
+                <a-button v-if="containerDetail" @click="openContainerTerminal(containerDetail)">
+                  打开终端
+                </a-button>
+              </template>
+              <p v-if="containerToolStatus === 'missing'">
+                将在容器内放置小型 CLI 工具，用于管理容器文件。
+              </p>
+              <a-alert v-if="containerToolStatus === 'insufficient-memory'" type="warning">
+                容器内存上限低于 {{ containerToolMinimumMemoryMiB }} MiB，只能提取容器文件。
+              </a-alert>
+              <div v-if="canExtractContainerFiles && !containerToolBusy" class="flex flex-wrap gap-2">
+                <a-button v-if="containerToolStatus === 'missing'" type="primary" @click="containerToolDialog = 'inject'">
+                  注入管理工具
+                </a-button>
+                <a-button :loading="fileExtractPreparing" @click="openContainerExtraction">
+                  提取容器文件
+                </a-button>
+              </div>
+              <a-button v-if="containerToolStatus === 'conflict' || containerToolError" :disabled="containerToolBusy" @click="changeContainerTool()">
+                重新检查
+              </a-button>
+            </div>
+            <server-file-browser
+              v-else-if="logContainer && containerFilesOpened && containerDetail?.State === 'running' && containerToolStatus === 'ready'"
+              :key="logContainer"
+              :container-id="logContainer"
+            >
+              <template #actions>
+                <a-button size="small" @click="fileTransferOpen = true">
+                  文件传输
+                </a-button>
+                <a-button size="small" @click="containerToolDialog = 'remove'">
+                  移除管理工具
+                </a-button>
+              </template>
+            </server-file-browser>
+          </a-scrollbar>
         </a-tab-pane>
       </a-tabs>
     </app-drawer>
   </section>
+  <terminal-command-modal ref="container-terminal-modal" />
+  <app-modal
+    :visible="!!containerToolDialog"
+    :title="containerToolDialog === 'remove' ? '移除管理工具' : '注入管理工具'"
+    :ok-loading="containerToolBusy"
+    :mask-closable="false"
+    @cancel="containerToolDialog = undefined"
+    @before-ok="confirmContainerTool"
+  >
+    <p v-if="containerToolDialog === 'remove'">
+      将从容器删除 /opt/easy-deploy-container-tool，文件管理需要重新注入后才能使用。
+    </p>
+    <p v-else>
+      将小型文件管理 CLI 复制到容器内的 /opt/easy-deploy-container-tool。
+    </p>
+    <a-alert v-if="containerToolError" type="error">
+      {{ containerToolError }}
+    </a-alert>
+  </app-modal>
+  <app-modal
+    :visible="fileExtractVisible"
+    title="提取容器文件"
+    width="min(64rem, 94vw)"
+    ok-text="提取"
+    :ok-loading="fileExtractBusy"
+    :ok-button-props="{ disabled: !fileExtractDestination.length }"
+    :mask-closable="false"
+    @cancel="closeContainerExtraction"
+    @close="resetContainerExtraction"
+    @before-ok="submitContainerExtraction"
+  >
+    <div class="space-y-3">
+      <a-alert v-if="fileExtractContainer?.running" type="info">
+        提取期间容器会继续运行，正在写入的文件可能随时变化。
+      </a-alert>
+      <a-alert type="warning">
+        挂载文件、目录和命名卷会以符号链接指向宿主机上的原始数据。通过链接编辑内容会直接修改原始数据，可能影响此容器下次启动，也可能立即影响正在使用同一挂载的其他容器。
+      </a-alert>
+      <server-file-browser
+        v-if="fileExtractContainer"
+        v-model:selection="fileExtractDestination"
+        mode="picker"
+        :start-directory="fileExtractDirectory"
+        :selectable-kinds="['directory']"
+        follow-directory
+        :picker-disabled="fileExtractBusy"
+        @directory-ready="showContainerExtraction"
+      />
+      <p v-if="fileExtractContainer && fileExtractDestination[0]" class="break-all">
+        提取位置 {{ fileExtractDestination[0].replace(/\/$/, '') }}/{{ fileExtractContainer.name }}
+      </p>
+      <a-alert v-if="fileExtractError" type="error">
+        {{ fileExtractError }}
+      </a-alert>
+    </div>
+  </app-modal>
+  <docker-file-transfer
+    v-if="logContainer && containerDetail?.State === 'running'"
+    :key="logContainer"
+    v-model:visible="fileTransferOpen"
+    :container-id="logContainer"
+    :container-name="String(containerDetail?.Names ?? logContainer)"
+  />
   <app-modal v-model:visible="packageOpen" :title="packageAction === 'install' ? '安装 Docker' : '卸载 Docker'" :ok-loading="packageBusy" @before-ok="submitPackage">
     <p v-if="packageAction === 'install'">
       通过 Docker 官方软件源安装 Docker Engine 和 Compose。
@@ -566,8 +693,13 @@
 import type { DockerHostCapacity, DockerPage } from '@/utils/docker'
 import { Message } from '@arco-design/web-vue'
 import { IconCheck, IconCopy, IconDelete, IconDown, IconDownload, IconEdit, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import DockerFileTransfer from '@/components/DockerFileTransfer.vue'
+import ServerFileBrowser from '@/components/ServerFileBrowser.vue'
+import TerminalCommandModal from '@/components/TerminalCommandModal.vue'
 import { formatDockerContainerStatus, formatDockerMemory } from '@/utils/docker'
+import { checked, getLastHostDirectory, resolvedPathQuery, resolvePath } from '@/utils/filePaths'
 
 type Resource = Record<string, string | number>
 
@@ -903,8 +1035,99 @@ const actionError = ref('')
 let request: AbortController | undefined
 const logContainer = ref('')
 const containerDetailTab = ref('logs')
+const containerFilesOpened = ref(false)
+const fileTransferOpen = ref(false)
+const fileExtractContainer = ref<{ id: string, name: string, running: boolean }>()
+const fileExtractVisible = ref(false)
+const fileExtractPreparing = ref(false)
+const fileExtractDestination = ref<string[]>([])
+const fileExtractDirectory = ref('/')
+const fileExtractBusy = ref(false)
+const fileExtractError = ref('')
+watch(containerDetailTab, (tab) => {
+  if (tab === 'files')
+    containerFilesOpened.value = true
+})
+const router = useRouter()
+const openingMount = ref('')
+const containerTerminalModal = useTemplateRef('container-terminal-modal')
 const containerDetailSnapshot = ref<Resource>()
 const containerDetail = computed(() => rows.value.find(row => String(row.ID) === logContainer.value) ?? containerDetailSnapshot.value)
+const containerToolStatus = ref<'missing' | 'ready' | 'conflict' | 'insufficient-memory' | ''>('')
+const containerToolMinimumMemoryMiB = ref(0)
+const containerToolDialog = ref<'inject' | 'remove'>()
+const containerToolError = ref('')
+const containerToolBusy = ref(false)
+let containerToolRequest: AbortController | undefined
+
+async function changeContainerTool(action: 'tool' | 'inject' | 'remove' = 'tool') {
+  containerToolRequest?.abort()
+  const request = new AbortController()
+  containerToolRequest = request
+  containerToolBusy.value = true
+  containerToolError.value = ''
+  try {
+    const response = await checked(await fetch(`/api/v1/docker/containers/${encodeURIComponent(logContainer.value)}/files/${action}`, {
+      method: action === 'tool'
+        ? 'GET'
+        : 'POST',
+      signal: request.signal,
+    }))
+    const { state, minimumMemoryMiB } = await response.json() as { state: typeof containerToolStatus.value, minimumMemoryMiB: number }
+    if (request.signal.aborted)
+      return false
+    containerToolStatus.value = state
+    containerToolMinimumMemoryMiB.value = minimumMemoryMiB
+    if (action === 'inject' && state === 'ready')
+      Message.success('管理工具已注入')
+    if (action === 'remove' && state === 'missing')
+      Message.success('管理工具已移除')
+    return true
+  }
+  catch (error) {
+    if (!request.signal.aborted) {
+      containerToolError.value = error instanceof Error
+        ? error.message
+        : '无法检查容器管理工具'
+    }
+    return false
+  }
+  finally {
+    if (!request.signal.aborted)
+      containerToolBusy.value = false
+  }
+}
+
+async function confirmContainerTool() {
+  if (!containerToolDialog.value || containerToolBusy.value)
+    return false
+  if (!await changeContainerTool(containerToolDialog.value))
+    return false
+  containerToolDialog.value = undefined
+  return true
+}
+
+watch([
+  logContainer,
+  containerDetailTab,
+  () => containerDetail.value?.State,
+], ([id, tab, state]) => {
+  containerToolRequest?.abort()
+  containerToolStatus.value = ''
+  containerToolError.value = ''
+  containerToolBusy.value = false
+  containerToolDialog.value = undefined
+  if (id && tab === 'files' && state === 'running')
+    void changeContainerTool()
+})
+const canExtractStoppedContainer = computed(() => containerDetail.value?.State === 'exited' || containerDetail.value?.State === 'created')
+const canExtractContainerFiles = computed(() => canExtractStoppedContainer.value || (
+  containerDetail.value?.State === 'running' && ['missing', 'insufficient-memory'].includes(containerToolStatus.value)
+))
+watch(() => containerDetail.value?.State, (state) => {
+  if (state !== 'running')
+    fileTransferOpen.value = false
+})
 const followLogs = ref(true)
 const logRange = ref<number[]>([])
 const logRangeShortcuts = [
@@ -1309,7 +1532,50 @@ function imageReference(record: Resource) {
     : `${record.Repository}:${record.Tag}`
 }
 
+async function openMountSource(path: string) {
+  if (openingMount.value)
+    return
+  const container = logContainer.value
+  openingMount.value = path
+  try {
+    const target = await resolvePath(path)
+    if (logContainer.value === container) {
+      await router.push({
+        name: 'files',
+        query: resolvedPathQuery(target),
+      })
+    }
+  }
+  catch (cause) {
+    if (logContainer.value === container) {
+      Message.error(cause instanceof Error
+        ? cause.message
+        : '无法打开挂载来源')
+    }
+  }
+  finally {
+    openingMount.value = ''
+  }
+}
+
+function openContainerTerminal(record: Resource) {
+  const id = String(record.ID)
+  if (record.State !== 'running' || !/^[\da-f]{12,64}$/i.test(id))
+    return
+  containerTerminalModal.value?.open({
+    title: '打开容器终端',
+    okText: '打开',
+    choice: {
+      label: '容器 Shell',
+      values: ['/bin/bash', '/bin/sh'],
+      storageKey: 'docker-shell',
+    },
+    command: shell => `docker exec -it ${id} ${shell}`,
+  })
+}
+
 function openContainerDetail(record: Resource) {
+  containerFilesOpened.value = false
   containerDetailTab.value = 'logs'
   containerDetailSnapshot.value = record
   followLogs.value = true
@@ -1318,7 +1584,76 @@ function openContainerDetail(record: Resource) {
   void openDetail(logContainer.value)
 }
 
+function openContainerExtraction() {
+  if (!canExtractContainerFiles.value || !containerDetail.value || fileExtractContainer.value)
+    return
+  fileExtractPreparing.value = true
+  fileExtractDestination.value = []
+  fileExtractDirectory.value = getLastHostDirectory()
+  fileExtractError.value = ''
+  fileExtractContainer.value = {
+    id: logContainer.value,
+    name: String(containerDetail.value.Names),
+    running: containerDetail.value.State === 'running',
+  }
+}
+
+function showContainerExtraction() {
+  if (!fileExtractPreparing.value)
+    return
+  fileExtractPreparing.value = false
+  fileExtractVisible.value = true
+}
+
+function resetContainerExtraction() {
+  if (!fileExtractVisible.value)
+    fileExtractContainer.value = undefined
+}
+
+function closeContainerExtraction() {
+  if (fileExtractBusy.value)
+    return
+  if (fileExtractPreparing.value) {
+    fileExtractPreparing.value = false
+    resetContainerExtraction()
+    return
+  }
+  fileExtractVisible.value = false
+}
+
+async function submitContainerExtraction() {
+  const container = fileExtractContainer.value
+  const destination = fileExtractDestination.value[0]
+  if (!container || !destination || fileExtractBusy.value)
+    return false
+  fileExtractBusy.value = true
+  fileExtractError.value = ''
+  try {
+    const response = await fetch(`/api/v1/docker/containers/${encodeURIComponent(container.id)}/files/extract`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destination }),
+    })
+    if (!response.ok)
+      throw new Error((await response.json().catch(() => null))?.error ?? '无法提交提取任务')
+    fileExtractVisible.value = false
+    Message.success('提取已排队，可在后台任务中查看')
+    return true
+  }
+  catch (cause) {
+    fileExtractError.value = cause instanceof Error
+      ? cause.message
+      : '无法提交提取任务'
+    return false
+  }
+  finally {
+    fileExtractBusy.value = false
+  }
+}
+
 function closeContainerDetail() {
+  closeContainerExtraction()
+  fileTransferOpen.value = false
   rawConfigOpen.value = false
   logContainer.value = ''
   containerDetailSnapshot.value = undefined

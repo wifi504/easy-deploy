@@ -125,6 +125,14 @@ func prepareManagedReplacement(original, replacement *os.File, info fs.FileInfo,
 	return replacement.Sync()
 }
 
+func conflictFileVersion(info fs.FileInfo) string {
+	if info.IsDir() {
+		stat := info.Sys().(*syscall.Stat_t)
+		return strconv.FormatUint(uint64(stat.Dev), 16) + "-" + strconv.FormatUint(stat.Ino, 16)
+	}
+	return transferFileVersion(info)
+}
+
 func transferFileVersion(info fs.FileInfo) string {
 	stat := info.Sys().(*syscall.Stat_t)
 	return strconv.FormatUint(uint64(stat.Dev), 16) + "-" + strconv.FormatUint(stat.Ino, 16) + "-" + strconv.FormatInt(stat.Ctim.Sec, 16) + "-" + strconv.FormatInt(stat.Ctim.Nsec, 16) + "-" + strconv.FormatInt(info.Size(), 16)

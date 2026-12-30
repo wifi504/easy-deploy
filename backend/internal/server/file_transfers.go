@@ -35,17 +35,18 @@ const transferStageReadme = `Easy Deploy 上传暂存目录
 `
 
 type fileTransfer struct {
-	Kind    string `json:"kind"`
-	Path    string `json:"path"`
-	Name    string `json:"name,omitempty"`
-	Size    int64  `json:"size"`
-	Offset  int64  `json:"offset"`
-	Rate    int64  `json:"rate"`
-	Stage   string `json:"stage,omitempty"`
-	BatchID string `json:"batchId,omitempty"`
-	Version string `json:"version,omitempty"`
-	Digest  string `json:"digest,omitempty"`
-	Done    bool   `json:"done"`
+	Kind              string `json:"kind"`
+	Path              string `json:"path"`
+	Name              string `json:"name,omitempty"`
+	Size              int64  `json:"size"`
+	Offset            int64  `json:"offset"`
+	Rate              int64  `json:"rate"`
+	Stage             string `json:"stage,omitempty"`
+	BatchID           string `json:"batchId,omitempty"`
+	Version           string `json:"version,omitempty"`
+	Digest            string `json:"digest,omitempty"`
+	Done              bool   `json:"done"`
+	OverwriteRevision string `json:"overwriteRevision,omitempty"`
 }
 
 type fileTransfers struct {
@@ -87,6 +88,7 @@ func (t *fileTransfers) uploadPacer(key string) (*uploadPace, func()) {
 func (m *fileManager) registerFileTransfers(group *gin.RouterGroup, store *auth.Store) {
 	transfers := &fileTransfers{store: store, manager: m}
 	group.POST("/transfers", transfers.create)
+	group.POST("/upload-plan", m.planUpload)
 	group.GET("/transfers/:id", transfers.withTransfer(transfers.status))
 	group.PATCH("/transfers/:id", transfers.withTransfer(transfers.chunk))
 	group.POST("/transfers/:id/finish", transfers.withTransfer(transfers.finish))
@@ -141,13 +143,14 @@ func (t *fileTransfers) withTransfer(handler func(*gin.Context, *os.Root, string
 
 func (t *fileTransfers) create(c *gin.Context) {
 	var in struct {
-		Kind      string `json:"kind"`
-		Path      string `json:"path"`
-		Name      string `json:"name"`
-		Size      int64  `json:"size"`
-		Rate      int64  `json:"rate"`
-		RequestID string `json:"requestId"`
-		BatchID   string `json:"batchId"`
+		Kind              string `json:"kind"`
+		Path              string `json:"path"`
+		Name              string `json:"name"`
+		Size              int64  `json:"size"`
+		Rate              int64  `json:"rate"`
+		RequestID         string `json:"requestId"`
+		BatchID           string `json:"batchId"`
+		OverwriteRevision string `json:"overwriteRevision"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10)
 	if c.ShouldBindJSON(&in) != nil || in.Size < 0 || in.Rate < 0 || in.Rate > 1<<40 {
@@ -190,7 +193,7 @@ func (t *fileTransfers) create(c *gin.Context) {
 		defer t.active.Delete(id)
 		if raw, readErr := t.store.FileTransfer(c.Request.Context(), transferUser(c), id); readErr == nil {
 			var existing fileTransfer
-			if json.Unmarshal(raw, &existing) != nil || existing.Kind != in.Kind || existing.Path != name || existing.Size != in.Size || existing.Rate != in.Rate || existing.BatchID != transfer.BatchID {
+			if json.Unmarshal(raw, &existing) != nil || existing.Kind != in.Kind || existing.Path != name || existing.Size != in.Size || existing.Rate != in.Rate || existing.BatchID != transfer.BatchID || existing.OverwriteRevision != in.OverwriteRevision {
 				writeFileError(c, errFileConflict)
 				return
 			}
@@ -201,11 +204,15 @@ func (t *fileTransfers) create(c *gin.Context) {
 			return
 		}
 		if err = checkManagedParent(root, name); err == nil {
-			if _, statErr := root.Lstat(name); !errors.Is(statErr, fs.ErrNotExist) {
+			current, statErr := managedConflictFiles(root).Stat(in.Path)
+			switch {
+			case in.OverwriteRevision == "" && errors.Is(statErr, fs.ErrNotExist):
+			case in.OverwriteRevision != "" && statErr == nil && current.Mode.IsRegular() && current.Revision == in.OverwriteRevision:
+				transfer.OverwriteRevision = in.OverwriteRevision
+			case statErr != nil && !errors.Is(statErr, fs.ErrNotExist):
 				err = statErr
-				if err == nil {
-					err = fs.ErrExist
-				}
+			default:
+				err = fs.ErrExist
 			}
 		}
 		if err == nil {
@@ -359,6 +366,11 @@ func (t *fileTransfers) finish(c *gin.Context, root *os.Root, id string, f *file
 		_ = t.removeStage(root, f.Stage, false)
 		return t.status(c, root, id, f)
 	}
+	audit, ok := beginHostAudit(c, t.store, auth.AuditFiles, "/"+filepath.ToSlash(f.Path), "file-upload", "上传宿主机文件")
+	if !ok {
+		return nil
+	}
+	defer audit()
 	payload := filepath.Join(f.Stage, "payload")
 	if err := checkManagedParent(root, payload); err != nil {
 		return err
@@ -392,7 +404,7 @@ func (t *fileTransfers) finish(c *gin.Context, root *os.Root, id string, f *file
 			return err
 		}
 	}
-	if err := renameManagedNoReplace(root, payload, f.Path); err != nil {
+	if err := publishUploadPayload(root, payload, f); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -408,6 +420,28 @@ func (t *fileTransfers) finish(c *gin.Context, root *os.Root, id string, f *file
 	_ = t.removeStage(root, f.Stage, false)
 	return t.status(c, root, id, f)
 }
+func publishUploadPayload(root *os.Root, payload string, transfer *fileTransfer) error {
+	if transfer.OverwriteRevision == "" {
+		return renameManagedNoReplace(root, payload, transfer.Path)
+	}
+	if _, err := root.Lstat(payload); err != nil {
+		return err
+	}
+	location := "/" + filepath.ToSlash(transfer.Path)
+	current, err := managedConflictFiles(root).Stat(location)
+	if err != nil || !current.Mode.IsRegular() || current.Revision != transfer.OverwriteRevision {
+		return errFileConflict
+	}
+	info, err := root.Lstat(transfer.Path)
+	if err != nil {
+		return err
+	}
+	if err := root.Chmod(payload, info.Mode().Perm()); err != nil {
+		return err
+	}
+	return root.Rename(payload, transfer.Path)
+}
+
 func (t *fileTransfers) cancel(c *gin.Context, root *os.Root, id string, f *fileTransfer) error {
 	if f.Stage != "" {
 		if err := t.removeStage(root, f.Stage, true); err != nil {

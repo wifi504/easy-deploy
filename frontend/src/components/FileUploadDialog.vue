@@ -135,16 +135,29 @@
       </app-modal-footer>
     </template>
   </app-modal>
+  <file-conflict-modal ref="upload-conflict-modal" />
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import type { FileConflict, FileConflictStrategy } from '@/utils/fileConflicts'
+import { Message } from '@arco-design/web-vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { auth } from '@/utils/auth'
 import { digestFilePart, fileFingerprint, transferEndpoint, transferRate, transferRequestId, transferResponse, transferSize, uploadPart, waitForTransfer } from '@/utils/fileTransfers'
 
 type Mode = 'files' | 'directory'
 type Status = 'queued' | 'uploading' | 'done' | 'failed'
+interface UploadTarget {
+  path: string
+  target: string
+  revision?: string
+  existingDirectory?: boolean
+  skipped?: boolean
+}
 interface Item {
+  target?: string
+  overwriteRevision?: string
+  existingDirectory?: boolean
   path: string
   size?: number
   fingerprint?: string
@@ -292,10 +305,26 @@ function closeSelection() {
     emit('close')
 }
 
+const uploadConflictModal = useTemplateRef('upload-conflict-modal')
+
+async function uploadPlan(items: Item[], strategy?: FileConflictStrategy, conflicts?: FileConflict[]) {
+  const result = await transferResponse(await fetch('/api/v1/files/upload-plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      directory: props.directory,
+      items: items.map(item => ({ path: item.path, directory: item.size === undefined })),
+      strategy,
+      conflicts,
+    }),
+  }))
+  return result.json() as Promise<{ conflicts: FileConflict[], items: UploadTarget[] }>
+}
+
 async function start() {
   if (scanning.value || batch.value || !picked.value.length)
     return false
-  const items: Item[] = []
+  let items: Item[] = []
   scanning.value = true
   try {
     for (const { path, file } of picked.value) {
@@ -311,6 +340,27 @@ async function start() {
       })
     }
     if (disposed)
+      return false
+    const checked = await uploadPlan(items)
+    const strategy = await uploadConflictModal.value?.choose(checked.conflicts)
+    if (!strategy || disposed)
+      return false
+    const { items: targets } = checked.conflicts.length
+      ? await uploadPlan(items, strategy, checked.conflicts)
+      : checked
+    const byPath = new Map(targets.map(item => [item.path, item]))
+    const initialCount = items.length
+    items = items.filter(item => !byPath.get(item.path)?.skipped)
+    for (const item of items) {
+      const target = byPath.get(item.path)
+      item.target = target?.target
+      item.overwriteRevision = target?.revision
+      item.existingDirectory = target?.existingDirectory
+    }
+    const skipped = initialCount - items.length
+    if (skipped)
+      Message.warning(`已跳过 ${skipped} 项同名内容`)
+    if (!items.length)
       return false
     items.sort((a, b) => a.path.split('/').length - b.path.split('/').length)
     batch.value = {
@@ -374,6 +424,14 @@ async function transferBatch(batch: Batch, request: AbortController) {
     }
     sampledAt = now
   }, 1000)
+  class UploadTargetConflict extends Error {}
+  async function checkTarget(response: Response) {
+    if (response.status === 409 && response.headers.get('X-File-Conflict') === 'true')
+      throw new UploadTargetConflict('目标文件已变化')
+    return transferResponse(response)
+  }
+
+  const skippedDirectories = new Set<string>()
   let nextSend = 0
   function pace(bytes: number) {
     const now = performance.now()
@@ -386,21 +444,25 @@ async function transferBatch(batch: Batch, request: AbortController) {
     item.status = 'uploading'
     item.error = undefined
     try {
-      const path = `${batch.directory.replace(/\/$/, '')}/${item.path}`
-      if (item.size === undefined) {
-        await transferResponse(await fetch(`/api/v1/files/change?${new URLSearchParams({ path })}`, {
+      if ([...skippedDirectories].some(directory => item.path.startsWith(`${directory}/`)))
+        throw new UploadTargetConflict('父目录发生同名冲突')
+      const path = item.target ?? `${batch.directory.replace(/\/$/, '')}/${item.path}`
+      if (item.size === undefined && !item.existingDirectory) {
+        await checkTarget(await fetch(`/api/v1/files/change?${new URLSearchParams({ path })}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'upload-directory' }),
+          body: JSON.stringify({
+            action: item.target ? 'mkdir' : 'upload-directory',
+          }),
           signal,
         }))
       }
-      else {
+      else if (item.size !== undefined) {
         const file = files.get(item.path)
         if (!file)
           throw new Error('请选择原文件继续上传')
         if (!item.id) {
-          const response = await transferResponse(await fetch(transferEndpoint, {
+          const response = await checkTarget(await fetch(transferEndpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -410,6 +472,7 @@ async function transferBatch(batch: Batch, request: AbortController) {
               requestId: item.requestId,
               batchId: batch.id,
               rate: batch.rate,
+              overwriteRevision: item.overwriteRevision,
             }),
             signal,
           }))
@@ -464,7 +527,7 @@ async function transferBatch(batch: Batch, request: AbortController) {
             }
           }
           itemSpeeds.delete(item.path)
-          await transferResponse(await fetch(`${url}/finish`, { method: 'POST', signal }))
+          await checkTarget(await fetch(`${url}/finish`, { method: 'POST', signal }))
         }
       }
       item.status = 'done'
@@ -472,6 +535,19 @@ async function transferBatch(batch: Batch, request: AbortController) {
       emit('changed')
     }
     catch (cause) {
+      if (cause instanceof UploadTargetConflict) {
+        if (item.size === undefined)
+          skippedDirectories.add(item.path)
+        if (item.id) {
+          const url = `${transferEndpoint}/${encodeURIComponent(item.id)}`
+          await fetch(url, { method: 'DELETE', signal }).catch(() => undefined)
+        }
+        item.status = 'done'
+        item.error = `已跳过：${cause.message}`
+        Message.warning(`已跳过 ${item.path}`)
+        persist()
+        return
+      }
       item.status = signal.aborted ? 'queued' : 'failed'
       item.error = signal.aborted
         ? undefined

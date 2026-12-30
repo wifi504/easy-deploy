@@ -1,6 +1,6 @@
 <template>
   <section ref="fileManagerSection" class="min-w-0">
-    <div v-if="!isPicker" class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div v-if="!isPicker && !containerId" class="mb-6 flex flex-wrap items-center justify-between gap-3">
       <h1 class="m-0 text-2xl font-semibold">
         文件管理
       </h1>
@@ -19,15 +19,19 @@
         </a-button>
       </div>
     </div>
-    <a-card :title="isPicker ? '选择目标位置' : '服务器文件'">
+    <file-browser-frame :title="browserTitle" :embedded="!!containerId && !isPicker">
       <template #extra>
-        <a-button v-if="isPicker" type="primary" size="small" :disabled="pickerDisabled || loading || !!listError" @click="openAction('mkdir')">
+        <a-button v-if="isPicker && (!containerId || !transferPicker)" type="primary" size="small" :disabled="pickerDisabled || loading || !!listError" @click="openAction('mkdir')">
           <template #icon>
             <icon-plus />
           </template>
           创建文件夹
         </a-button>
-        <div v-else class="flex flex-wrap items-center gap-2">
+        <div v-else-if="!isPicker" class="flex flex-wrap items-center gap-2" :class="containerId ? 'justify-start' : 'justify-end'">
+          <slot name="actions" />
+          <a-button v-if="containerId" size="small" :loading="loading" @click="refresh()">
+            刷新
+          </a-button>
           <div v-if="pendingFiles.size" class="inline-flex items-center gap-1">
             <a-button size="small" :loading="pasting" :disabled="!canPasteInto(directory)" @click="pasteFiles(directory)">
               <template #icon>
@@ -60,13 +64,13 @@
               <a-doption value="mkdir">
                 创建文件夹
               </a-doption>
-              <a-doption value="upload">
+              <a-doption v-if="!containerId" value="upload">
                 上传文件
               </a-doption>
-              <a-doption value="upload-directory">
+              <a-doption v-if="!containerId" value="upload-directory">
                 上传文件夹
               </a-doption>
-              <a-doption value="resume-upload">
+              <a-doption v-if="!containerId" value="resume-upload">
                 继续上传
               </a-doption>
             </template>
@@ -129,7 +133,7 @@
           </a-tooltip>
         </div>
       </div>
-      <file-quick-access :directory="directory" :disabled="loading || initialLoading || (isPicker && pickerDisabled)" @navigate="navigate" />
+      <file-quick-access v-if="!containerId" :directory="directory" :disabled="loading || initialLoading || (isPicker && pickerDisabled)" @navigate="navigate" />
       <a-alert v-if="listError" class="mb-3" type="error">
         {{ listError }}
       </a-alert>
@@ -158,7 +162,7 @@
         <a-button size="small" status="danger" :disabled="!selectedEntries.size || busy" @click="openBatchAction('delete')">
           删除
         </a-button>
-        <a-button size="small" :disabled="!canTransferSelection || busy" @click="openArchive('compress')">
+        <a-button v-if="!containerId" size="small" :disabled="!canTransferSelection || busy" @click="openArchive('compress')">
           压缩
         </a-button>
         <a-button size="small" :loading="batchSizeLoading" :disabled="!canTransferSelection || busy || !selectedDirectories.length" @click="calculateSelectedSizes">
@@ -215,7 +219,7 @@
               {{ formatDate(record.modified) }}
             </template>
             <template #actions="{ record }">
-              <file-entry-actions :name="record.name" :kind="record.kind" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @download="openDownload(record.name)" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" @terminal="openFileTerminal($event, record)" />
+              <file-entry-actions :container="!!containerId" :name="record.name" :kind="record.kind" :can-paste="canPasteInto(entryPath(record.name))" :staging-disabled="pasting" @download="openDownload(record.name)" @details="showDetails(record)" @copy-path="copyText(entryPath(record.name), '已复制路径')" @action="openAction($event, record)" @stage="stageFile(record, $event)" @paste="pasteFiles(entryPath(record.name))" @archive="openArchive($event, record)" @terminal="openFileTerminal($event, record)" />
             </template>
           </a-table>
         </template>
@@ -251,7 +255,7 @@
                 <a-checkbox :model-value="selection.includes(entryPath(entry.name))" :disabled="pickerDisabled" :aria-label="`选择 ${entry.name}`" @change="selectLocation(entryPath(entry.name))" />
               </div>
               <div v-else-if="!isPicker" class="flex items-center gap-2 border-0 border-t border-solid border-divider pt-2">
-                <file-entry-actions :name="entry.name" :kind="entry.kind" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @download="openDownload(entry.name)" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" @terminal="openFileTerminal($event, entry)" />
+                <file-entry-actions :container="!!containerId" :name="entry.name" :kind="entry.kind" :can-paste="canPasteInto(entryPath(entry.name))" :staging-disabled="pasting" @download="openDownload(entry.name)" @details="showDetails(entry)" @copy-path="copyText(entryPath(entry.name), '已复制路径')" @action="openAction($event, entry)" @stage="stageFile(entry, $event)" @paste="pasteFiles(entryPath(entry.name))" @archive="openArchive($event, entry)" @terminal="openFileTerminal($event, entry)" />
                 <a-checkbox v-if="canBatchSelect(entry)" class="ml-auto" :model-value="selectedEntries.has(entry.name)" :disabled="busy" :aria-label="`选择 ${entry.name}`" @change="toggleEntry(entry, !!$event)" />
               </div>
             </a-card>
@@ -259,7 +263,7 @@
           <a-empty v-else description="没有匹配的文件或目录" />
         </template>
       </responsive-management-list>
-    </a-card>
+    </file-browser-frame>
 
     <file-search-history-drawer
       v-if="searchDirectory !== undefined"
@@ -277,48 +281,7 @@
       @close="archiveAction = undefined"
       @submitted="archiveSubmitted"
     />
-    <app-modal
-      :visible="!!fileTerminal && !fileTerminalSending"
-      :title="fileTerminalTitle"
-      :ok-text="fileTerminal?.mode === 'bash' || fileTerminal?.mode === 'python' ? '执行' : '打开'"
-      :ok-loading="fileTerminalSending"
-      :ok-button-props="{ disabled: fileTerminalLoading }"
-      :closable="!fileTerminalSending"
-      :esc-to-close="!fileTerminalSending"
-      :mask-closable="false"
-      @ok="submitFileTerminal"
-      @cancel="cancelFileTerminal"
-      @close="runFileTerminalAfterClose"
-    >
-      <div class="space-y-3">
-        <a-alert v-if="fileTerminalError" type="error">
-          {{ fileTerminalError }}
-        </a-alert>
-        <div class="flex flex-col gap-2">
-          <span>执行终端</span>
-          <a-select v-model="fileTerminalTarget" :loading="fileTerminalLoading" :disabled="fileTerminalLoading || fileTerminalSending" aria-label="执行终端">
-            <a-option value="">
-              新建终端
-            </a-option>
-            <a-option v-for="session in fileTerminalSessions" :key="session.id" :value="session.id">
-              {{ session.name }}
-            </a-option>
-          </a-select>
-        </div>
-        <div v-if="fileTerminal?.mode === 'python'" class="flex flex-col gap-2">
-          <span>Python 解释器</span>
-          <a-select v-model="fileTerminalPython" aria-label="Python 解释器" :disabled="fileTerminalSending">
-            <a-option value="python3">
-              python3
-            </a-option>
-            <a-option value="python">
-              python
-            </a-option>
-          </a-select>
-        </div>
-        <static-code-block v-if="fileTerminal" :text="fileTerminalCommand" label="待执行命令" language="shell" />
-      </div>
-    </app-modal>
+    <terminal-command-modal ref="file-terminal-modal" />
 
     <app-modal :visible="!!detailsEntry" :title="editingPermissions ? '编辑权限' : '文件属性'" width="min(42rem, 94vw)" :mask-closable="false" @cancel="closeDetails">
       <card-skeleton v-if="detailsLoading" :widths="['54%', '83%', '45%']" />
@@ -343,6 +306,9 @@
             <button type="button" :class="sizeActionClass" :disabled="sizeLoading[detailsPath]" @click="calculateSize(detailsPath)">
               {{ sizeLabel(detailsPath) }}
             </button>
+          </a-descriptions-item>
+          <a-descriptions-item v-if="details.linkTarget" label="链接目标">
+            {{ details.linkTarget }}
           </a-descriptions-item>
           <a-descriptions-item label="修改时间">
             {{ formatDate(details.modified) }}
@@ -399,14 +365,14 @@
           <a-button v-if="editingPermissions" type="primary" :loading="permissionsSaving" @click="savePermissions">
             保存
           </a-button>
-          <a-button v-else-if="details && detailsEntry && detailsEntry.kind !== 'symlink' && canOpen(detailsEntry)" type="primary" @click="editPermissions">
+          <a-button v-else-if="!containerId && details && detailsEntry && detailsEntry.kind !== 'symlink' && canOpen(detailsEntry)" type="primary" @click="editPermissions">
             编辑权限
           </a-button>
         </div>
       </template>
     </app-modal>
 
-    <file-upload-dialog v-if="isUploadAction" :directory="directory" :mode="action === 'upload-directory' ? 'directory' : 'files'" :resume-saved="action === 'resume-upload'" @close="action = undefined" @changed="refresh()" />
+    <file-upload-dialog v-if="!containerId && isUploadAction" :directory="directory" :mode="action === 'upload-directory' ? 'directory' : 'files'" :resume-saved="action === 'resume-upload'" @close="action = undefined" @changed="refresh()" />
     <file-download-dialog v-if="downloadTarget" v-bind="downloadTarget" @close="downloadTarget = undefined" />
     <app-modal
       :visible="!!action && !isUploadAction"
@@ -419,7 +385,7 @@
       @before-ok="submitAction"
     >
       <template v-if="action === 'move'">
-        <server-file-browser v-model:selection="moveSelection" mode="picker" :start-directory="directory" :selectable-kinds="['directory']" follow-directory :picker-disabled="busy" />
+        <server-file-browser v-model:selection="moveSelection" mode="picker" :container-id="containerId" :start-directory="directory" :selectable-kinds="['directory']" follow-directory :picker-disabled="busy" />
         <p v-if="moveSelection[0]" class="mb-0 break-all">
           目标目录 {{ moveSelection[0] }}
         </p>
@@ -536,23 +502,27 @@
       <img v-else-if="preview?.kind === 'image'" class="mx-auto block max-h-[68dvh] max-w-full object-contain" :src="mediaURL" :alt="openedPath" @error="previewError = '无法预览此图片'">
       <video v-else-if="preview?.kind === 'video'" class="mx-auto block max-h-[68dvh] max-w-full" :src="mediaURL" :aria-label="openedPath" controls preload="metadata" @error="previewError = '浏览器无法播放此视频格式'" />
       <a-empty v-else description="此文件无法在线编辑或预览">
-        <a-button type="text" @click="downloadTarget = { path: openedPath, filename: openedName }">
+        <a-button v-if="!containerId" type="text" @click="downloadTarget = { path: openedPath, filename: openedName }">
           下载文件
         </a-button>
       </a-empty>
     </app-modal>
   </section>
+  <file-conflict-modal ref="batch-conflict-modal" />
 </template>
 
 <script setup lang="ts">
+import type { FileConflict } from '@/utils/fileConflicts'
+import type { ResolvedFilePath } from '@/utils/filePaths'
 import type { ManagementPage, ManagementPageSize } from '@/utils/managementPage'
 import { Message } from '@arco-design/web-vue'
 import { IconArrowLeft, IconArrowRight, IconArrowUp, IconClose, IconCopy, IconDown, IconFile, IconFolder, IconPaste, IconPlus, IconRefresh, IconSearch } from '@arco-design/web-vue/es/icon'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import FileSearchHistoryDrawer from '@/components/FileSearchHistoryDrawer.vue'
-import { useTerminalStore } from '@/stores/terminal'
+import TerminalCommandModal from '@/components/TerminalCommandModal.vue'
 import { archiveFormat } from '@/utils/fileArchives'
+import { checked, fileURL as hostFileURL, rememberHostDirectory, resolvedPathQuery, resolvePath } from '@/utils/filePaths'
 import { useManagementPage } from '@/utils/managementPage'
 
 type EntryKind = 'directory' | 'file' | 'symlink' | 'special'
@@ -567,6 +537,9 @@ interface FileEntry {
 
 const props = withDefaults(defineProps<{
   mode?: 'manager' | 'picker'
+  containerId?: string
+  transferPicker?: boolean
+  pickerTitle?: string
   startDirectory?: string
   selectableKinds?: ('file' | 'directory')[]
   multiple?: boolean
@@ -577,11 +550,13 @@ const props = withDefaults(defineProps<{
   startDirectory: '/',
   selectableKinds: () => ['directory', 'file'],
 })
+const emit = defineEmits<{ directoryReady: [] }>()
 interface FileDetails {
+  linkTarget?: string
   size: number
   modified: string
   mode: number
-  ownership?: { user?: string, group?: string, uid: string, gid: string } | null
+  ownership?: { user?: string, group?: string, uid: string | number, gid: string | number } | null
 }
 const permissionGroups = [
   {
@@ -644,46 +619,24 @@ const selection = defineModel<string[]>('selection', {
   default: () => [],
 })
 const moveSelection = ref<string[]>([])
-const fileTerminalStore = useTerminalStore()
-const fileTerminal = ref<{ mode: 'directory' | 'stat' | 'bash' | 'python', cwd: string, name: string }>()
-const fileTerminalPython = ref<'python3' | 'python'>('python3')
-const fileTerminalTitle = computed(() => {
-  if (fileTerminal.value?.mode === 'python')
-    return 'Python 执行'
-  if (fileTerminal.value?.mode === 'bash')
-    return 'Bash 执行'
-  return '打开终端'
-})
-const fileTerminalCommand = computed(() => {
-  const target = fileTerminal.value
-  if (!target)
-    return ''
-  const cd = `cd -- ${shellPath(target.cwd)}`
-  if (target.mode === 'directory')
-    return cd
-  const path = shellPath(`./${target.name}`)
-  if (target.mode === 'stat')
-    return `${cd} && stat -- ${path}`
-  const interpreter = target.mode === 'python'
-    ? fileTerminalPython.value
-    : 'bash'
-  return `(${cd} && ${interpreter} -- ${path})`
-})
-const fileTerminalTarget = ref('')
-const fileTerminalLoading = ref(false)
-const fileTerminalSending = ref(false)
-const fileTerminalError = ref('')
-const fileTerminalSessions = computed(() => fileTerminalStore.sessions.filter(session => session.running))
+const fileTerminalModal = useTemplateRef('file-terminal-modal')
 
 const isPicker = computed(() => props.mode === 'picker')
 const pickerDirectory = ref(props.startDirectory)
 const routeDirectory = computed(() => typeof route.query.path === 'string'
   ? route.query.path
   : '/')
-const directory = computed(() => isPicker.value ? pickerDirectory.value : routeDirectory.value)
+const browserTitle = computed(() => {
+  if (isPicker.value)
+    return props.pickerTitle ?? (props.transferPicker ? '选择路径' : '选择目标位置')
+  return props.containerId ? '容器文件' : '服务器文件'
+})
+const directory = computed(() => isPicker.value || props.containerId
+  ? pickerDirectory.value
+  : routeDirectory.value)
 const searchDirectory = ref<string>()
 const parentDirectory = computed(() => directory.value.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/')
-const focusedFile = computed(() => !isPicker.value && typeof route.query.focus === 'string'
+const focusedFile = computed(() => !isPicker.value && !props.containerId && typeof route.query.focus === 'string'
   ? route.query.focus
   : '')
 const breadcrumbs = computed(() => {
@@ -866,21 +819,14 @@ function selectLocation(location: string) {
 }
 
 function fileURL(endpoint: string, location: string, params: Record<string, string> = {}) {
-  return `/api/v1/files/${endpoint}?${new URLSearchParams({ path: location, ...params })}`
+  if (!props.containerId)
+    return hostFileURL(endpoint, location, params)
+  const query = new URLSearchParams({ path: location, ...params })
+  return `/api/v1/docker/containers/${encodeURIComponent(props.containerId)}/files/${endpoint}?${query}`
 }
 
-async function checked(response: Response) {
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new Error(body?.error || (response.status === 404
-      ? '文件管理接口暂不可用'
-      : '文件操作失败'))
-  }
-  return response
-}
-
-function ownershipLabel(name?: string, id?: string) {
-  if (!id)
+function ownershipLabel(name?: string, id?: string | number) {
+  if (id === undefined || id === '')
     return '—'
   return name
     ? `${name} (${id})`
@@ -927,8 +873,8 @@ function editPermissions() {
     return
   const { ownership, mode } = details.value
   Object.assign(permissionDraft, {
-    owner: ownership?.user || ownership?.uid || '',
-    group: ownership?.group || ownership?.gid || '',
+    owner: ownership?.user || String(ownership?.uid ?? ''),
+    group: ownership?.group || String(ownership?.gid ?? ''),
     mode: mode.toString(8).padStart(4, '0'),
     recursive: false,
   })
@@ -981,19 +927,35 @@ function sizeLabel(location: string) {
     : formatSize(size)
 }
 
+interface DirectorySize {
+  size: number
+}
+
+const sizeRequests = new Set<AbortController>()
+let sizeRequestsDisposed = false
+onBeforeUnmount(() => {
+  sizeRequestsDisposed = true
+  for (const request of sizeRequests)
+    request.abort()
+})
+
 async function calculateSize(location: string) {
-  if (sizeLoading[location])
+  if (sizeLoading[location] || sizeRequestsDisposed)
     return
+  const request = new AbortController()
+  sizeRequests.add(request)
   sizeLoading[location] = true
   try {
-    const response = await checked(await fetch(fileURL('size', location)))
-    const { size } = await response.json() as { size: number }
+    const response = await checked(await fetch(fileURL('size', location), { signal: request.signal }))
+    const { size } = await response.json() as DirectorySize
     directorySizes[location] = size
   }
   catch (error) {
-    Message.error(message(error))
+    if (!request.signal.aborted)
+      Message.error(message(error))
   }
   finally {
+    sizeRequests.delete(request)
     delete sizeLoading[location]
   }
 }
@@ -1015,26 +977,7 @@ async function calculateSelectedSizes() {
 
 let locateFocusedFile = false
 let linkRequest: AbortController | undefined
-interface ResolvedFilePath {
-  path: string
-  directory: boolean
-}
-
-async function resolvePath(location: string, signal?: AbortSignal) {
-  const response = await checked(await fetch(fileURL('resolve-path', location), { signal }))
-  return await response.json() as ResolvedFilePath
-}
-
-function resolvedPathQuery(target: ResolvedFilePath) {
-  if (target.directory)
-    return { path: target.path }
-  const slash = target.path.lastIndexOf('/')
-  return {
-    path: target.path.slice(0, slash) || '/',
-    focus: target.path.slice(slash + 1),
-  }
-}
-
+let containerListRequest: AbortController | undefined
 const { result, pageSize, loading, initialLoading, loadPage } = useManagementPage<FileEntry>(async (page, size): Promise<ManagementPage<FileEntry>> => {
   const params = {
     page: String(page),
@@ -1049,10 +992,14 @@ const { result, pageSize, loading, initialLoading, loadPage } = useManagementPag
   locateFocusedFile = false
   const location = directory.value
   const currentRoute = route.fullPath
+  if (props.containerId) {
+    containerListRequest?.abort()
+    containerListRequest = new AbortController()
+  }
   const response = await fetch(fileURL('list', location, focus
     ? { ...params, focus }
-    : params))
-  if (!isPicker.value && page === 1 && response.status === 415 && route.fullPath === currentRoute) {
+    : params), { signal: containerListRequest?.signal })
+  if (!isPicker.value && !props.containerId && page === 1 && response.status === 415 && route.fullPath === currentRoute) {
     const target = await resolvePath(location)
     if (target.path !== location || !target.directory) {
       const query = resolvedPathQuery(target)
@@ -1117,16 +1064,22 @@ watch([directory, focusedFile], ([value, focus], _, onCleanup) => {
     current = false
   })
   void refresh(1).then((loaded) => {
-    if (current && loaded)
+    if (!current)
+      return
+    if (loaded)
       selection.value = [value]
+    emit('directoryReady')
   })
 }, { immediate: true })
 
 async function refresh(page?: number, size?: ManagementPageSize) {
   listError.value = ''
   const locate = locateFocusedFile
+  const location = directory.value
   try {
     const next = await loadPage(page, size)
+    if (next && !isPicker.value && !props.containerId && directory.value === location)
+      rememberHostDirectory(location)
     if (locate && next) {
       await nextTick()
       if (result.value === next)
@@ -1156,7 +1109,7 @@ function navigate(location: string) {
     void refresh(1)
     return
   }
-  if (isPicker.value) {
+  if (isPicker.value || props.containerId) {
     pickerDirectory.value = normalized
     return
   }
@@ -1177,7 +1130,7 @@ function stepHistory(direction: -1 | 1) {
 
 async function pastePath(event: ClipboardEvent) {
   const location = event.clipboardData?.getData('text/plain').trim()
-  if (isPicker.value || !location?.startsWith('/') || /[\r\n]/.test(location))
+  if (isPicker.value || props.containerId || !location?.startsWith('/') || /[\r\n]/.test(location))
     return
 
   await nextTick()
@@ -1253,77 +1206,40 @@ function shellPath(path: string) {
   return `$'${escaped}'`
 }
 
-async function openFileTerminal(action: 'openTerminal' | 'runScript', entry: { kind: string, name: string }) {
-  if (fileTerminalSending.value || (entry.kind !== 'file' && entry.kind !== 'directory')) {
+function openFileTerminal(action: 'openTerminal' | 'runScript', entry: { kind: string, name: string }) {
+  if (entry.kind !== 'file' && entry.kind !== 'directory')
+    return
+  const cd = `cd -- ${shellPath(directory.value)}`
+  const path = shellPath(`./${entry.name}`)
+  if (action === 'openTerminal') {
+    const command = entry.kind === 'directory'
+      ? `cd -- ${shellPath(entryPath(entry.name))}`
+      : `${cd} && stat -- ${path}`
+    fileTerminalModal.value?.open({
+      title: '打开终端',
+      okText: '打开',
+      command: () => command,
+    })
     return
   }
-  let mode: 'directory' | 'stat' | 'bash' | 'python'
-  if (action === 'runScript') {
-    if (entry.kind !== 'file' || !/\.(?:sh|py)$/i.test(entry.name)) {
-      return
-    }
-    mode = /\.py$/i.test(entry.name)
-      ? 'python'
-      : 'bash'
-  }
-  else {
-    mode = entry.kind === 'directory'
-      ? 'directory'
-      : 'stat'
-  }
-  fileTerminal.value = {
-    mode,
-    cwd: mode === 'directory'
-      ? entryPath(entry.name)
-      : directory.value,
-    name: entry.name,
-  }
-  fileTerminalPython.value = 'python3'
-  fileTerminalTarget.value = ''
-  fileTerminalError.value = ''
-  fileTerminalLoading.value = true
-  try {
-    await fileTerminalStore.refresh()
-    const lastSession = fileTerminalStore.lastCommandSession
-    if (lastSession && fileTerminalSessions.value.some(session => session.id === lastSession))
-      fileTerminalTarget.value = lastSession
-  }
-  catch (cause) {
-    fileTerminalError.value = cause instanceof Error
-      ? cause.message
-      : '无法读取终端会话'
-  }
-  finally {
-    fileTerminalLoading.value = false
-  }
-}
-
-function cancelFileTerminal() {
-  if (!fileTerminalSending.value)
-    fileTerminal.value = undefined
-}
-
-function submitFileTerminal() {
-  if (!fileTerminal.value || fileTerminalLoading.value || fileTerminalSending.value)
+  if (entry.kind !== 'file')
     return
-  fileTerminalSending.value = true
-  fileTerminalError.value = ''
-}
-
-async function runFileTerminalAfterClose() {
-  if (!fileTerminalSending.value || !fileTerminal.value)
-    return
-  try {
-    await fileTerminalStore.runCommand(fileTerminalTarget.value || undefined, fileTerminalCommand.value)
-    fileTerminal.value = undefined
+  if (/\.sh$/i.test(entry.name)) {
+    fileTerminalModal.value?.open({
+      title: 'Bash 执行',
+      command: () => `(${cd} && bash -- ${path})`,
+    })
   }
-  catch (cause) {
-    fileTerminalError.value = cause instanceof Error
-      ? cause.message
-      : '无法发送终端命令'
-  }
-  finally {
-    fileTerminalSending.value = false
+  else if (/\.py$/i.test(entry.name)) {
+    fileTerminalModal.value?.open({
+      title: 'Python 执行',
+      choice: {
+        label: 'Python 解释器',
+        values: ['python3', 'python'],
+        storageKey: 'python',
+      },
+      command: interpreter => `(${cd} && ${interpreter} -- ${path})`,
+    })
   }
 }
 
@@ -1422,13 +1338,21 @@ async function pasteFiles(targetDirectory: string) {
 
   pasting.value = true
   try {
-    await enqueueFileBatch({
+    if (!await enqueueFileBatch({
       action: 'paste',
       destination: targetDirectory,
       entries: [...pendingFiles].map(([path, mode]) => ({ path, mode })),
-    })
+    })) {
+      return
+    }
     pendingFiles.clear()
-    Message.success('粘贴已排队，可在后台任务中查看进度')
+    if (props.containerId) {
+      Message.success('粘贴成功')
+      void refresh()
+    }
+    else {
+      Message.success('粘贴已排队，可在后台任务中查看进度')
+    }
   }
   catch (error) {
     Message.error(message(error))
@@ -1438,16 +1362,40 @@ async function pasteFiles(targetDirectory: string) {
   }
 }
 
+const batchConflictModal = useTemplateRef('batch-conflict-modal')
+
 async function enqueueFileBatch(input: {
   action: 'paste' | 'move' | 'delete'
   destination?: string
   entries: { path: string, mode?: 'copy' | 'cut' }[]
 }) {
-  await checked(await fetch('/api/v1/files/batch-tasks', {
+  const endpoint = props.containerId
+    ? fileURL('batch-tasks', directory.value)
+    : '/api/v1/files/batch-tasks'
+  const send = (url: string, payload: object) => fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  }))
+    body: JSON.stringify(payload),
+  })
+  if (input.action === 'delete') {
+    await checked(await send(endpoint, input))
+    return true
+  }
+  const checkUrl = `${endpoint}${endpoint.includes('?')
+    ? '&'
+    : '?'}check=true`
+  const check = await checked(await send(checkUrl, input))
+  const { conflicts } = await check.json() as { conflicts: FileConflict[] }
+  const strategy = await batchConflictModal.value?.choose(conflicts)
+  if (!strategy)
+    return false
+  const response = await checked(await send(endpoint, { ...input, strategy, conflicts }))
+  if (props.containerId && response.status === 200) {
+    const result = await response.json() as { skipped?: string[] }
+    if (result.skipped?.length)
+      Message.warning(`已跳过 ${result.skipped.length} 项`)
+  }
+  return true
 }
 
 function openAction(operation: FileAction, entry?: FileEntry) {
@@ -1504,6 +1452,10 @@ async function submitAction() {
     actionError.value = '请输入单个文件或目录名称'
     return false
   }
+  if (operation === 'move' && entry && moveDirectory) {
+    batchTargets.value = [entry]
+    return submitBatchAction('move', moveDirectory)
+  }
   busy.value = true
   try {
     const location = entry
@@ -1513,14 +1465,10 @@ async function submitAction() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: operation === 'move'
-          ? 'rename'
-          : operation,
-        destination: operation === 'move' && moveDirectory && entry
-          ? `${moveDirectory.replace(/\/$/, '')}/${entry.name}`
-          : operation === 'rename'
-            ? entryPath(name)
-            : name,
+        action: operation,
+        destination: operation === 'rename'
+          ? entryPath(name)
+          : name,
       }),
     }))
     action.value = undefined
@@ -1549,17 +1497,32 @@ async function submitForceDelete(entries: FileEntry[]) {
     return false
   busy.value = true
   try {
-    await checked(await fetch('/api/v1/files/delete-tasks', {
+    const paths = entries.map(entry => entryPath(entry.name))
+    const endpoint = props.containerId
+      ? fileURL('batch-tasks', directory.value)
+      : '/api/v1/files/delete-tasks'
+    const payload = props.containerId
+      ? {
+          action: 'delete',
+          recursive: true,
+          entries: paths.map(path => ({ path })),
+        }
+      : { paths }
+    await checked(await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        paths: entries.map(entry => entryPath(entry.name)),
-      }),
+      body: JSON.stringify(payload),
     }))
     for (const entry of entries)
       selectedEntries.delete(entry.name)
     action.value = undefined
-    Message.success('强制删除已排队，可在后台任务中查看进度')
+    if (props.containerId) {
+      Message.success('已强制删除')
+      void refresh()
+    }
+    else {
+      Message.success('强制删除已排队，可在后台任务中查看进度')
+    }
     return true
   }
   catch (error) {
@@ -1579,17 +1542,25 @@ async function submitBatchAction(operation: 'move' | 'delete', moveDirectory?: s
   busy.value = true
   try {
     const entries = batchTargets.value
-    await enqueueFileBatch({
+    if (!await enqueueFileBatch({
       action: operation,
       destination: moveDirectory,
       entries: entries.map(entry => ({
         path: entryPath(entry.name),
       })),
-    })
+    })) {
+      return false
+    }
     for (const entry of entries)
       selectedEntries.delete(entry.name)
     action.value = undefined
-    Message.success(`${actionTitles[operation]}已排队，可在后台任务中查看进度`)
+    if (props.containerId) {
+      Message.success(`${actionTitles[operation]}成功`)
+      void refresh()
+    }
+    else {
+      Message.success(`${actionTitles[operation]}已排队，可在后台任务中查看进度`)
+    }
     return true
   }
   catch (error) {
@@ -1614,6 +1585,15 @@ async function openEntry(entry: FileEntry) {
         return
 
       const query = resolvedPathQuery(target)
+      if (props.containerId) {
+        if (target.directory)
+          navigate(target.path)
+        else if (isPicker.value)
+          selectLocation(target.path)
+        else
+          await openFilePreview(target.path)
+        return
+      }
       if (query.path === directory.value && query.focus === focusedFile.value) {
         locateFocusedFile = true
         await refresh(1)
@@ -1637,7 +1617,7 @@ async function openEntry(entry: FileEntry) {
       selectLocation(location)
     return
   }
-  if (entry.kind === 'file' && archiveFormat(entry.name)) {
+  if (!props.containerId && entry.kind === 'file' && archiveFormat(entry.name)) {
     openArchive('extract', entry)
     return
   }
@@ -1828,6 +1808,7 @@ function refreshAfterDeleteTask() {
 
 onMounted(() => window.addEventListener('easy-deploy:files-updated', refreshAfterDeleteTask))
 onBeforeUnmount(() => {
+  containerListRequest?.abort()
   window.removeEventListener('easy-deploy:files-updated', refreshAfterDeleteTask)
   linkRequest?.abort()
   previewRequest?.abort()

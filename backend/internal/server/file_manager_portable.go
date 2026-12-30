@@ -47,6 +47,13 @@ func transferMountID(_ *os.Root, _ string) (uint64, error) {
 	return 0, errors.New("当前系统无法读取挂载点")
 }
 
+func conflictFileVersion(info fs.FileInfo) string {
+	if info.IsDir() {
+		return info.Name()
+	}
+	return transferFileVersion(info)
+}
+
 func transferFileVersion(info fs.FileInfo) string {
 	return info.ModTime().UTC().Format(time.RFC3339Nano) + "-" + strconv.FormatInt(info.Size(), 10)
 }

@@ -115,6 +115,28 @@ export const useTerminalStore = defineStore('terminal', () => {
     return refresh()
   }
 
+  function readCommandChoice(key: string) {
+    if (!storageKey)
+      return undefined
+    try {
+      return localStorage.getItem(`${storageKey}:command-choice:${key}`) ?? undefined
+    }
+    catch {
+      return undefined
+    }
+  }
+
+  function rememberCommandChoice(key: string, value: string) {
+    if (!storageKey)
+      return
+    try {
+      localStorage.setItem(`${storageKey}:command-choice:${key}`, value)
+    }
+    catch {
+      // 本地存储不可用时继续执行命令。
+    }
+  }
+
   async function refresh() {
     const epoch = accountEpoch
     const revision = sessionRevision
@@ -284,6 +306,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     create,
     pendingCommands,
     lastCommandSession,
+    readCommandChoice,
+    rememberCommandChoice,
     runCommand,
     rename,
     end,

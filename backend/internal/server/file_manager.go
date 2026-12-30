@@ -1137,6 +1137,7 @@ func writeFileError(c *gin.Context, err error) {
 	case errors.Is(err, errDirNotEmpty):
 		status, message = http.StatusConflict, errDirNotEmpty.Error()
 	case errors.Is(err, fs.ErrExist), errors.Is(err, errFileConflict):
+		c.Header("X-File-Conflict", "true")
 		status, message = http.StatusConflict, "文件已变化或目标已存在，请刷新后重试"
 	case errors.Is(err, fs.ErrPermission):
 		status, message = http.StatusForbidden, "没有权限访问此路径"

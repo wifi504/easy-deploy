@@ -35,6 +35,7 @@ func registerDocker(api *gin.RouterGroup, store *auth.Store) {
 	registerDockerCompose(group, store)
 	registerDockerCleanup(group, store)
 	registerDockerSettings(group, store)
+	dockerFiles(group, store)
 	group.GET("/settings", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
 		defer cancel()
@@ -200,7 +201,7 @@ func DockerTaskHandlers(store *auth.Store) map[string]auth.TaskHandler {
 			}
 			if runErr != nil && errors.Is(context.Cause(cmdCtx), auth.ErrTaskCancelled) {
 				result = "（已取消）"
-				output += "\n已取消镜像拉取"
+				output += "\n任务已取消"
 				runErr = auth.ErrTaskCancelled
 			} else if cmdCtx.Err() != nil {
 				result = "（结果未确认）"
@@ -224,6 +225,9 @@ func DockerTaskHandlers(store *auth.Store) map[string]auth.TaskHandler {
 	})
 	registerInput("docker-container-update", updateDockerContainer)
 	registerInput("docker-container-rebuild", rebuildDockerContainer)
+	registerInput("docker-container-file-transfer", runDockerFileTransfer)
+	registerInput("docker-container-file-extract", runContainerExtraction)
+	registerInput("docker-container-directory-size", runContainerDirectorySize)
 	for _, resource := range []string{"container", "image", "network", "volume"} {
 		registerInput("docker-"+resource+"-action", func(ctx context.Context, input dockerTaskInput) (string, error) {
 			return runDockerTaskCommand(ctx, append([]string{resource}, input.Args...)...)
