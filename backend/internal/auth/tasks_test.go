@@ -300,3 +300,41 @@ func TestBackgroundTaskRecoveryAndTrialResolution(t *testing.T) {
 		t.Fatalf("无法确认已结束的任务：%t，%v", removed, err)
 	}
 }
+
+func TestClearFinishedTasksIsScopedToUserAndPreservesPendingTasks(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO users(id, username, password_hash) VALUES (1, 'fixture1', 'fixture'), (2, 'fixture2', 'fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []int64{1, 2} {
+		for _, state := range []string{"queued", "running", "cancelling", "succeeded", "failed", "cancelled", "interrupted", "trial"} {
+			id, err := store.EnqueueTask(ctx, user, "fixture", state, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.db.ExecContext(ctx, `UPDATE background_tasks SET state = ? WHERE id = ?`, state, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	removed, err := store.ClearFinishedTasks(ctx, 1, true)
+	if err != nil || removed != 1 {
+		t.Fatalf("清除成功任务：%d，错误：%v", removed, err)
+	}
+	removed, err = store.ClearFinishedTasks(ctx, 1, false)
+	if err != nil || removed != 2 {
+		t.Fatalf("清空结果：%d，错误：%v", removed, err)
+	}
+	for user, want := range map[int64]int{1: 5, 2: 8} {
+		var count int
+		err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM background_tasks WHERE user_id = ?`, user).Scan(&count)
+		if err != nil || count != want {
+			t.Fatalf("用户 %d 的任务数：%d，错误：%v", user, count, err)
+		}
+	}
+}

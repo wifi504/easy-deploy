@@ -1,6 +1,6 @@
 <template>
   <teleport v-if="!compact || triggerTarget" :to="triggerTarget ?? 'body'" :disabled="!compact">
-    <a-dropdown trigger="click" :position="compact ? 'tl' : 'br'" @popup-visible-change="refreshWhenOpened">
+    <a-dropdown v-model:popup-visible="taskMenuOpen" trigger="click" :position="compact ? 'tl' : 'br'" @popup-visible-change="refreshWhenOpened">
       <a-button type="text" class="relative" :aria-label="tasks.length ? `后台任务，${tasks.length} 项` : '后台任务'">
         <template #icon>
           <icon-list />
@@ -25,8 +25,38 @@
           </div>
         </a-doption>
       </template>
+      <template #footer>
+        <div class="flex justify-end gap-1 px-2 py-1">
+          <a-button size="mini" type="text" :disabled="!hasSucceededTasks || !!loadError" @click="openClearTasks('succeeded')">
+            清除已成功
+          </a-button>
+          <a-button size="mini" type="text" :disabled="!hasClearableTasks || !!loadError" @click="openClearTasks('finished')">
+            清除所有
+          </a-button>
+        </div>
+      </template>
     </a-dropdown>
   </teleport>
+  <app-modal
+    :visible="!!clearScope"
+    :title="clearScope === 'succeeded' ? '清除已成功任务' : '清除所有已结束任务'"
+    ok-text="清除"
+    :ok-loading="clearing"
+    :ok-button-props="{ status: 'danger' }"
+    :mask-closable="false"
+    @cancel="!clearing && (clearScope = undefined)"
+    @before-ok="clearFinishedTasks"
+  >
+    <p v-if="clearScope === 'succeeded'">
+      将删除任务列表中的成功记录。
+    </p>
+    <p v-else>
+      将删除任务列表中的成功、失败和已取消记录。运行中、排队和待确认的任务会保留。
+    </p>
+    <a-alert v-if="clearError" type="error">
+      {{ clearError }}
+    </a-alert>
+  </app-modal>
   <app-modal :visible="!!selected" title="任务详情" :expandable="!(selected?.state === 'trial' && selected.deadline)" @cancel="selectedId = ''">
     <template #title>
       <div v-if="selected" class="flex flex-wrap items-center justify-center gap-2">
@@ -124,7 +154,7 @@
           {{ selected.kind === 'file-search' ? '中断搜索' : '中断（Ctrl+C）' }}
         </a-button>
       </a-popconfirm>
-      <a-button v-if="selected?.state === 'queued' || (selected?.state === 'running' && selected.kind === 'docker-image-pull')" status="warning" :loading="acknowledging" @click="cancelTask">
+      <a-button v-if="selected?.state === 'queued' || (selected?.state === 'running' && ['docker-image-pull', 'docker-container-directory-size'].includes(selected.kind))" status="warning" :loading="acknowledging" @click="cancelTask">
         取消任务
       </a-button>
       <a-button v-if="selected && isFinished(selected)" type="primary" :loading="acknowledging" @click="acknowledge">
@@ -146,6 +176,7 @@
 </template>
 
 <script setup lang="ts">
+import { Message } from '@arco-design/web-vue'
 import { IconClockCircle, IconList } from '@arco-design/web-vue/es/icon'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppModal from './AppModal.vue'
@@ -193,6 +224,12 @@ interface Task {
 }
 
 const tasks = ref<Task[]>([])
+const taskMenuOpen = ref(false)
+const clearScope = ref<'succeeded' | 'finished'>()
+const clearing = ref(false)
+const clearError = ref('')
+const hasSucceededTasks = computed(() => tasks.value.some(task => task.state === 'succeeded'))
+const hasClearableTasks = computed(() => tasks.value.some(task => ['succeeded', 'failed', 'cancelled'].includes(task.state)))
 const selectedId = ref('')
 const streamedTask = ref<Task>()
 const followOutput = ref(true)
@@ -323,6 +360,41 @@ async function refresh() {
 function refreshWhenOpened(open: boolean) {
   if (open)
     void refresh()
+}
+
+function openClearTasks(scope: 'succeeded' | 'finished') {
+  taskMenuOpen.value = false
+  clearError.value = ''
+  clearScope.value = scope
+}
+
+async function clearFinishedTasks() {
+  const scope = clearScope.value
+  if (clearing.value || !scope)
+    return false
+  clearing.value = true
+  clearError.value = ''
+  try {
+    const response = await fetch(`/api/v1/tasks?scope=${scope}`, { method: 'DELETE' })
+    if (!response.ok)
+      throw new Error('无法清除任务记录，请重试')
+    const { removed } = await response.json() as { removed: number }
+    clearScope.value = undefined
+    Message.success(removed
+      ? `已清除 ${removed} 条任务记录`
+      : '暂无可清除的任务记录')
+    await refresh()
+    return true
+  }
+  catch (error) {
+    clearError.value = error instanceof Error
+      ? error.message
+      : '无法清除任务记录，请重试'
+    return false
+  }
+  finally {
+    clearing.value = false
+  }
 }
 
 function openTask(id: string) {

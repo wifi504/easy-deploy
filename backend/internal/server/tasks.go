@@ -40,6 +40,20 @@ func registerBackgroundTasks(api *gin.RouterGroup, store *auth.Store, policy *ma
 		tasks = appendExistingTrials(tasks, policy, manager)
 		c.JSON(http.StatusOK, tasks)
 	})
+	group.DELETE("", func(c *gin.Context) {
+		user := c.MustGet("panelUser").(*auth.User)
+		scope := c.DefaultQuery("scope", "finished")
+		if scope != "finished" && scope != "succeeded" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "无效的清除范围"})
+			return
+		}
+		removed, err := store.ClearFinishedTasks(c.Request.Context(), user.ID, scope == "succeeded")
+		if err != nil {
+			authError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"removed": removed})
+	})
 	group.DELETE("/:id", func(c *gin.Context) {
 		user := c.MustGet("panelUser").(*auth.User)
 		removed, err := store.AcknowledgeTask(c.Request.Context(), user.ID, c.Param("id"))

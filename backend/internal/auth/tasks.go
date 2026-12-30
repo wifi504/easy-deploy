@@ -305,6 +305,15 @@ func (s *Store) AcknowledgeTask(ctx context.Context, userID int64, id string) (b
 	return count == 1, err
 }
 
+func (s *Store) ClearFinishedTasks(ctx context.Context, userID int64, successfulOnly bool) (int64, error) {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM background_tasks
+		WHERE user_id = ? AND (state = 'succeeded' OR (NOT ? AND state IN ('failed', 'cancelled')))`, userID, successfulOnly)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (s *Store) RequestTaskCancellation(ctx context.Context, userID int64, id string) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE background_tasks SET
@@ -312,7 +321,7 @@ func (s *Store) RequestTaskCancellation(ctx context.Context, userID int64, id st
 			input = CASE WHEN state = 'queued' THEN '' ELSE input END,
 			output = CASE WHEN state = 'queued' THEN '任务已取消' ELSE output END,
 			finished_at = CASE WHEN state = 'queued' THEN ? ELSE finished_at END
-		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind IN ('docker-image-pull', 'file-archive', 'file-search')))
+		WHERE id = ? AND user_id = ? AND (state = 'queued' OR (state = 'running' AND kind IN ('docker-image-pull', 'docker-container-directory-size', 'file-archive', 'file-search')))
 	`, taskTimestamp(), id, userID)
 	if err != nil {
 		return false, err
