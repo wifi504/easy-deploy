@@ -1,7 +1,7 @@
 import type { CellData, TerminalCore, TerminalRowMetadata } from '@wterm/vue'
 import { GhosttyCore } from '@wterm/ghostty'
 import ghosttyWasm from '@wterm/ghostty/ghostty-vt.wasm?url'
-import { normalizeTerminalReplay } from './terminalReplay'
+import { normalizeTerminalReplay, terminalHistoryClear, terminalScreenClears } from './terminalReplay'
 import { terminalSgrWriter } from './terminalSgr'
 import { terminalCommand } from './terminalSyntax'
 
@@ -356,8 +356,6 @@ export async function createTerminalScrollback() {
     // 磁盘数据在独立解析器内转换为单元格，其应答不会写回 PTY。
     const decoder = new TextDecoder()
     const source = normalizeTerminalReplay(chunks.map(chunk => decoder.decode(chunk, { stream: true })).join('') + decoder.decode())
-    const escape = String.fromCharCode(27)
-    const clearHistory = `${escape}[3J`
     const parsed: CellData[][] = []
     const wraps: boolean[] = []
     // 分批取出已经离开屏幕的行，避免解析到较新的分页时覆盖较早的行。
@@ -379,13 +377,11 @@ export async function createTerminalScrollback() {
         nextRow = end
       }
     }
-    const clearPattern = `${escape}\\[H${escape}\\[2J`
-    const historyPattern = `${escape}\\[3J`
-    const clear = new RegExp(`${clearPattern}(?:${historyPattern})?|${historyPattern}(?:${clearPattern})?`, 'g')
+    const clear = new RegExp([...terminalScreenClears, terminalHistoryClear].map(sequence => sequence.replaceAll('[', '\\[')).join('|'), 'g')
     let start = 0
     for (const match of source.matchAll(clear)) {
       write(source.slice(start, match.index))
-      if (match[0] !== clearHistory && archive.getCursor().col > 0)
+      if (match[0] !== terminalHistoryClear && archive.getCursor().col > 0)
         write('\r\n')
       start = match.index + match[0].length
     }

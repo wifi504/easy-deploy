@@ -1,4 +1,8 @@
 /* eslint-disable no-control-regex -- 终端回放需要匹配原始控制字符。 */
+const escape = String.fromCharCode(27)
+export const terminalScreenClears = ['[2J', '[J', '[0J'].map(erase => `${escape}[H${escape}${erase}`)
+export const terminalHistoryClear = `${escape}[3J`
+
 // Bash 的 Readline 在提交折行的粘贴内容时，可能用光标上移重画提示符的后半段。
 // 回放宽度和录制宽度不同时，使用回显里最后确认的命令，避免把重画写到上一条输出上。
 export function normalizeTerminalReplay(text: string) {

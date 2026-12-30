@@ -193,7 +193,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shall
 import { useTerminalStore } from '@/stores/terminal'
 import { useThemeStore } from '@/stores/theme'
 import { attachTerminalHighlights } from '@/utils/terminalHighlights'
-import { normalizeTerminalReplayChunks } from '@/utils/terminalReplay'
+import { normalizeTerminalReplayChunks, terminalHistoryClear, terminalScreenClears } from '@/utils/terminalReplay'
 import { createTerminalScrollback } from '@/utils/terminalScrollback'
 import '@wterm/vue/css'
 
@@ -340,8 +340,11 @@ let scrollbarFrame = 0
 let mirroredTop: number | undefined
 let wheelRemainder = 0
 let clearPending = new Uint8Array()
-const clearSequence = encoder.encode(`${escape}[H${escape}[2J`)
-const clearHistorySequence = encoder.encode(`${escape}[3J`)
+const clearHistorySequence = encoder.encode(terminalHistoryClear)
+const clearSequences = [
+  ...terminalScreenClears.map(sequence => encoder.encode(sequence)),
+  clearHistorySequence,
+]
 
 function readPosition(value: unknown): HistoryPosition | undefined {
   if (typeof value !== 'object' || value === null)
@@ -853,9 +856,9 @@ function writeOutput(chunk: Uint8Array) {
   data.set(chunk, clearPending.length)
   let start = 0
   for (let i = 0; i < data.length; i++) {
-    if (data[i] !== clearSequence[0])
+    if (data[i] !== clearHistorySequence[0])
       continue
-    const match = [clearSequence, clearHistorySequence].find(sequence =>
+    const match = clearSequences.find(sequence =>
       sequence.subarray(0, data.length - i).every((byte, offset) => byte === data[i + offset]),
     )
     if (!match)
@@ -867,7 +870,7 @@ function writeOutput(chunk: Uint8Array) {
       return
     }
     // 只把已经使用的行送进历史，屏幕底部的留白不参与滚动。
-    const sequence = match === clearSequence
+    const sequence = match !== clearHistorySequence
       ? scrollback.value?.clearScreenSequence()
       : undefined
     if (sequence)
