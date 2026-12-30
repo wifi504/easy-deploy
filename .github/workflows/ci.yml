@@ -49,6 +49,7 @@ jobs:
         run: |
           bash ../.github/scripts/prepare-smartctl.sh amd64
           internal/server/archive-tools/smartctl --version
+          go run ./cmd/build-container-tool
           go build -mod=readonly -trimpath -o "$RUNNER_TEMP/easy-deploy" ./cmd/easy-deploy
 
   frontend:

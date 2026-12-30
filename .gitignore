@@ -40,3 +40,6 @@ coverage.out
 .DS_Store
 Thumbs.db
 /backend/internal/server/archive-tools/smartctl
+
+/backend/internal/containerassets/payload/*
+!/backend/internal/containerassets/payload/.gitkeep
